@@ -15,6 +15,7 @@
   const J = window.Jieqi;
   const ChessClock = window.ChessClock;
   const Bots = window.JieqiBots;
+  const L = window.JieqiLog;
   const MIN_BOT_DELAY_MS = 350; // so a human can follow the bot's moves
 
   // Load the bots listed in the manifest (plain scripts, so it also works when opened via file://)
@@ -62,8 +63,11 @@
   let thinkId = 0;          // incremented to abandon the current bot computation
   let thinkingSpec = null;  // spec of the bot that is thinking
   let botInfos = [];        // botInfos[i] = info returned by the bot for the move that produced history[i]
+  let reviewIdx = null;     // after the game: index in history of the position shown (null = the final position)
+  let imported = null;      // { exact, unknown } when the game was opened from a pasted log
   const current = () => history[history.length - 1];
-  const displayState = () => revealedState || current();
+  const reviewing = () => reviewIdx !== null && reviewIdx < history.length - 1;
+  const displayState = () => (reviewing() ? history[reviewIdx] : revealedState || current());
   const gameResult = () => current().result || endResult;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -143,8 +147,8 @@
     const result = gameResult();
     layer.innerHTML = '';
     const showHint = $('hint').checked;
-    const checkSq = !result && J.isInCheck(s) ? J.kingSquare(s.board, s.turn) : -1;
-    const wasHidden = (i) => revealedState && current().board[i] && current().board[i].hidden;
+    const checkSq = (!result || reviewing()) && J.isInCheck(s) ? J.kingSquare(s.board, s.turn) : -1;
+    const wasHidden = (i) => !reviewing() && revealedState && current().board[i] && current().board[i].hidden;
     const evalViewer = infoViewer();
     const evalInfo = $('showEval').checked && Bots.lib.eval ? Bots.lib.eval.explain(evalViewer ? J.viewFor(s, evalViewer) : s, J, 'r') : null;
     const evalValues = new Map(evalInfo ? evalInfo.pieces.map((x) => [x.square, x.value]) : []);
@@ -166,7 +170,7 @@
       el.className = `piece ${p.side}${p.hidden ? ' hidden' : ''}`;
       if (i === selected) el.classList.add('selected');
       if (i === checkSq) el.classList.add('in-check');
-      if (s.lastMove && s.lastMove.to === i && s.lastMove.revealed && !revealedState) el.classList.add('reveal');
+      if (s.lastMove && s.lastMove.to === i && s.lastMove.revealed && (!revealedState || reviewing())) el.classList.add('reveal');
       if (wasHidden(i)) el.classList.add('shown', 'reveal');
       el.textContent = p.hidden ? (showHint ? J.NAMES_VI[p.role] : '') : J.CHARS[p.side][p.type];
       el.title = p.hidden ? `Quân úp (đi như ${J.NAMES_VI[p.role]})`
@@ -229,7 +233,10 @@
 
   function renderPanel(s, result, inCheck) {
     const st = $('status');
-    if (result) {
+    if (result && result.imported) {
+      st.className = 'status over';
+      st.textContent = 'Xem lại ván (mở từ biên bản)';
+    } else if (result) {
       st.className = 'status over';
       const loser = result.winner && SIDE_VI[J.opp(result.winner)];
       const reason = result.reason === 'resign' ? `${loser} chịu thua`
@@ -282,32 +289,39 @@
 
     const log = $('log');
     log.innerHTML = '';
+    const shown = result ? (reviewing() ? reviewIdx : history.length - 1) : -1;
+    log.classList.toggle('reviewing', !!result);
+    let curLi = null;
     history.slice(1).forEach((h, k) => {
       const m = h.lastMove;
       const info = botInfos[k + 1];
       const li = document.createElement('li');
       li.className = m.side;
-      const who = m.wasHidden ? `[úp ${J.NAMES_VI[m.role]}]→${J.NAMES_VI[m.revealed]}` : J.NAMES_VI[m.type];
-      const cap = !m.captured ? ''
-        : m.captured.wasHidden && viewer && m.side !== viewer ? ' ăn quân úp'      // what the bot took is unknown to the human
-          : ` ăn ${J.NAMES_VI[m.captured.type]}${m.captured.wasHidden ? ' (úp)' : ''}`;
-      li.textContent = `${SIDE_VI[m.side]}: ${who} ${J.squareName(m.from)}→${J.squareName(m.to)}${cap}`;
+      // what the bot took is unknown to the human while the game is on
+      li.textContent = L.moveText(h, m.captured && m.captured.wasHidden && viewer && m.side !== viewer);
       if (info) {
         const span = document.createElement('span');
         span.className = 'info';
-        span.textContent = [info.depth != null && `d${info.depth}`, info.score != null && `${info.score > 0 ? '+' : ''}${info.score}`,
-          info.timeMs != null && `${info.timeMs}ms`].filter(Boolean).join(' · ');
+        span.textContent = L.infoText(info);
         li.appendChild(span);
       }
+      if (k + 1 === shown) { li.classList.add('cur'); curLi = li; }
+      if (result) li.addEventListener('click', () => setReview(k + 1));
       log.appendChild(li);
     });
-    log.scrollTop = log.scrollHeight;
+    if (curLi && reviewing()) {
+      const top = curLi.offsetTop - log.offsetTop;      // keep the shown move visible, without scrolling the page
+      if (top < log.scrollTop || top > log.scrollTop + log.clientHeight - curLi.offsetHeight) log.scrollTop = top - log.clientHeight / 2;
+    } else log.scrollTop = log.scrollHeight;
     $('seed').textContent = history[0].seed;
     const noHuman = !actingSide();
     $('offerDraw').disabled = !!result || !!pendingConfirm || botThinking || noHuman;
     $('resign').disabled = !!result || !!pendingConfirm || noHuman;
     const anyHidden = current().board.some((p) => p && p.hidden);
-    $('revealAll').hidden = !result || !anyHidden || !!revealedState;
+    // a log opened without a matching seed: the identities of the pieces still hidden are not the real ones
+    $('revealAll').hidden = !result || !anyHidden || !!revealedState || reviewing() || (imported && !imported.exact);
+    $('copyLog').disabled = history.length < 2;
+    renderReview(result);
     $('confirmBar').hidden = !pendingConfirm;
     if (pendingConfirm) {
       $('confirmText').textContent = pendingConfirm.text;
@@ -316,6 +330,80 @@
     }
     $('toast').hidden = !toastText;
     $('toast').textContent = toastText;
+  }
+
+  // ---------- Game review: step through the moves once the game is over ----------
+  function renderReview(result) {
+    $('reviewBar').hidden = !result;
+    if (!result) return;
+    const n = history.length - 1, i = reviewing() ? reviewIdx : n;
+    $('revLabel').textContent = i === 0 ? `Đầu ván (${n} nước)` : `Nước ${i}/${n}`;
+    $('revFirst').disabled = $('revPrev').disabled = i === 0;
+    $('revNext').disabled = $('revLast').disabled = i === n;
+  }
+
+  function setReview(i) {
+    if (!gameResult()) return;
+    const n = history.length - 1;
+    i = Math.max(0, Math.min(n, i));
+    reviewIdx = i === n ? null : i;
+    selected = -1;
+    render();
+  }
+  const reviewStep = (d) => setReview((reviewing() ? reviewIdx : history.length - 1) + d);
+
+  async function copyLog() {
+    if (history.length < 2) return;
+    // during a game against the computer: only what the human knows (the bot's hidden captures stay "quân úp")
+    const text = L.formatGame(history, botInfos, infoViewer());
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      // no clipboard API (file://, old browsers): select a temporary textarea
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e2) { /* ignore */ }
+      ta.remove();
+    }
+    toast('Đã sao chép biên bản (kèm Seed).');
+  }
+
+  function openImport(show) {
+    $('importBox').hidden = !show;
+    $('importError').hidden = true;
+    if (show) $('importText').focus();
+  }
+
+  function importLog() {
+    let r;
+    try {
+      r = L.replay($('importText').value);
+    } catch (err) {
+      $('importError').textContent = err.message;
+      $('importError').hidden = false;
+      return;
+    }
+    cancelBot();
+    clock.stop();
+    clock = new ChessClock({ initialMs: 0, incrementMs: 0, onTick: renderClocks, onTimeout: () => {} });
+    history = r.states;
+    botInfos = r.infos;
+    clockSnaps = [];
+    const last = current();
+    endResult = last.result ? null : { imported: true };
+    imported = { exact: r.exact, unknown: r.unknown };
+    revealedState = null;
+    pendingConfirm = null;
+    selected = -1;
+    reviewIdx = 0;
+    openImport(false);
+    $('importNote').textContent = r.exact ? `Đã mở ván ${history.length - 1} nước (khớp Seed ${r.seed}).`
+      : `Đã mở ván ${history.length - 1} nước. ${r.seed == null ? 'Không có Seed' : `Seed ${r.seed} không khớp`}: quân úp đọc theo biên bản`
+        + `${r.unknown ? `, ${r.unknown} quân úp bị ăn không rõ là quân gì (đoán)` : ''}; quân còn úp trên bàn không lật được.`;
+    $('importNote').hidden = false;
+    render();
   }
 
   // ---------- End of game: resign / offer draw / reveal pieces ----------
@@ -378,6 +466,7 @@
 
   function revealAll() {
     if (!gameResult()) return;
+    reviewIdx = null;
     revealedState = J.revealAll(current());
     render();
   }
@@ -517,11 +606,15 @@
     cancelBot();
     applyMode(true);
     createClock();
-    history = [J.createGame()];
+    history = [newState()];
+    $('firstNote').hidden = true;
     botInfos = [null];
     clockSnaps = [clock.snapshot()];
     endResult = null;
     revealedState = null;
+    reviewIdx = null;
+    imported = null;
+    $('importNote').hidden = true;
     pendingConfirm = null;
     selected = -1;
     render();
@@ -558,9 +651,18 @@
   }
   // ---------- Game mode: play vs computer / two players / custom ----------
   const SETTINGS_KEY = 'cotuong-up.settings';
-  const settings = { mode: 'computer', humanSide: 'r' };
+  // firstMove: 'normal' | 'back' ("đi tiên nước dưới": the first move of the game may not open a hidden Pawn)
+  const settings = { mode: 'computer', humanSide: 'r', firstMove: 'normal' };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}); } catch (e) { /* no storage */ }
   const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* ignore */ } };
+  function newState() { return J.createGame({ rules: { firstMoveBack: settings.firstMove === 'back' } }); }
+  $('firstMove').value = settings.firstMove === 'back' ? 'back' : 'normal';
+  $('firstMove').addEventListener('change', () => {
+    settings.firstMove = $('firstMove').value;
+    saveSettings();
+    if (history.length <= 1 && !gameResult()) { cancelBot(); history = [newState()]; render(); maybeBotMove(); }   // nothing played yet
+    else $('firstNote').hidden = false;
+  });
   // "Đấu với máy" always plays level-4 (= search with a CPU budget per move, step 15; other bots: "Tuỳ chỉnh" tab)
   const COMPUTER_BOT = Bots.get('level-4') ? 'level-4' : 'search';
   if (!['computer', 'two', 'custom'].includes(settings.mode) || (settings.mode === 'computer' && !Bots.get(COMPUTER_BOT))) settings.mode = 'two';
@@ -638,6 +740,14 @@
   $('resign').addEventListener('click', resign);
   $('offerDraw').addEventListener('click', offerDraw);
   $('revealAll').addEventListener('click', revealAll);
+  $('revFirst').addEventListener('click', () => setReview(0));
+  $('revPrev').addEventListener('click', () => reviewStep(-1));
+  $('revNext').addEventListener('click', () => reviewStep(1));
+  $('revLast').addEventListener('click', () => setReview(Infinity));
+  $('copyLog').addEventListener('click', copyLog);
+  $('openLog').addEventListener('click', () => openImport($('importBox').hidden));
+  $('importGo').addEventListener('click', importLog);
+  $('importCancel').addEventListener('click', () => openImport(false));
   $('confirmYes').addEventListener('click', () => { const c = pendingConfirm; pendingConfirm = null; if (c) c.onYes(); render(); });
   $('confirmNo').addEventListener('click', () => { pendingConfirm = null; render(); maybeBotMove(); });
   $('hint').addEventListener('change', render);
@@ -649,6 +759,11 @@
   $('playerB').addEventListener('change', onPlayersChange);
   document.addEventListener('keydown', (e) => {
     if (e.key === ' ' && e.target === document.body) { e.preventDefault(); togglePause(); }
+    // review keys once the game is over (not while typing in a field)
+    if (gameResult() && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+      const act = { ArrowLeft: () => reviewStep(-1), ArrowRight: () => reviewStep(1), Home: () => setReview(0), End: () => setReview(Infinity) }[e.key];
+      if (act) { e.preventDefault(); act(); }
+    }
   });
 
   // Small API for tests / future features (open a position, review a game): load any state as the current position
@@ -662,6 +777,8 @@
       maybeBotMove();
     },
     current: () => current(),
+    openLog(text) { $('importText').value = text; importLog(); },
+    review: (i) => setReview(i),
     play(move) { doMove(move); },
   };
 

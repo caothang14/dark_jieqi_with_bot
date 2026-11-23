@@ -203,3 +203,17 @@ button.danger { background: #a32a1f; }
   animation: spin .8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- Game review (after the game / from a pasted log) ---------- */
+.review { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; }
+.review[hidden], .import[hidden] { display: none; }
+.review button { flex: 0 0 auto; min-width: 44px; padding: 6px 10px; font-size: 16px; }
+.review #revLabel { flex: 1; text-align: center; font-size: 14px; font-weight: 600; }
+.board-wrap.flipped .review { order: -1; }   /* column-reverse: stays under the board */
+.log li.cur { background: #f3df9a; border-radius: 4px; }
+.log.reviewing li { cursor: pointer; }
+.import textarea { width: 100%; font: 12px ui-monospace, Menlo, monospace; padding: 6px; resize: vertical; }
+.import .buttons { margin: 6px 0 10px; }
+.log-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.log-head h2 { margin: 12px 0 8px; }
+button.mini { flex: 0 0 auto; padding: 4px 10px; font-size: 13px; }

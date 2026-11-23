@@ -39,6 +39,8 @@
     repetition: 'chinese',  // 'chinese' | 'none'
     repetitionCount: 3,     // adjudicate when a position occurs for the N-th time
     naturalLimit: 120,      // plies in a row without capture/reveal → draw (60 moves)
+    firstMoveBack: false,   // "đi tiên nước dưới": the very first move of the game may not open one of the 5 hidden
+                            // Pawns – it must be a piece of the back rows (user, 2026-11-23)
   };
 
   const NAMES_VI = { K: 'Tướng', A: 'Sĩ', E: 'Tượng', H: 'Mã', R: 'Xe', C: 'Pháo', P: 'Tốt' };
@@ -399,9 +401,12 @@
     // the King (the leg of a Horse / the eye of an Elephant attacking it). Other moves need no test.
     const kx = myKing % W, ky = (myKing / W) | 0;
     const safeKnown = myKing >= 0 && !isSquareAttacked(board, myKing, enemy);
+    // firstMoveBack rule: no hidden Pawn on the first move of the game (the search never reaches ply 0 inside its tree)
+    const noPawn = !!(state.rules && state.rules.firstMoveBack && state.ply === 0);
     for (let from = 0; from < board.length; from++) {
       const p = board[from];
       if (!p || p.side !== side) continue;
+      if (noPawn && p.hidden && p.role === 'P') continue;
       const n = genTargets(board, from, buf, 0);
       const fx = from % W, fy = (from / W) | 0;
       const fromRisky = !safeKnown || p.type === 'K' || fx === kx || fy === ky

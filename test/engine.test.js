@@ -174,6 +174,19 @@ test('makeMove does not modify the input state or share the moving piece', () =>
   assert.notStrictEqual(n.board[n.lastMove.to], s.board[n.lastMove.from]);
 });
 
+test('firstMoveBack ("đi tiên nước dưới"): the first move may not open a hidden Pawn, later moves may', () => {
+  const s = J.createGame({ seed: 4, rules: { firstMoveBack: true } });
+  const first = J.getLegalMoves(s);
+  assert.ok(first.length > 0 && first.every((m) => s.board[m.from].role !== 'P'), 'no Pawn on move 1');
+  assert.strictEqual(first.length, J.getLegalMoves(J.createGame({ seed: 4 })).length - 5, 'exactly the 5 Pawn pushes are gone');
+  assert.throws(() => J.makeMove(s, { from: J.idx(4, 6), to: J.idx(4, 5) }), /Illegal/);
+  const s1 = J.makeMove(s, first[0]);
+  assert.ok(J.getLegalMoves(s1).some((m) => s1.board[m.from].role === 'P'), 'Black may open a Pawn on its first move');
+  const s2 = J.makeMove(s1, J.getLegalMoves(s1)[0]);
+  assert.ok(J.getLegalMoves(s2).some((m) => s2.board[m.from].role === 'P'), 'Red from its second move on');
+  assert.strictEqual(J.DEFAULT_RULES.firstMoveBack, false);
+});
+
 test('viewFor: a side does not know its hidden pieces the opponent captured; keys and repetition still match', () => {
   let s = J.createGame({ seed: 9 });
   const rnd = require('../bots').seededRandom(3);

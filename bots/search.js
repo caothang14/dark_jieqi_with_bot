@@ -802,12 +802,12 @@ JieqiBots.module(function (root) {
       if (p.predictStop || p.maxNodes > 0) {
         let growth = prevIter && prevIter.nodes > 0 ? iter.nodes / prevIter.nodes : 8;
         growth = Math.min(20, Math.max(3, growth)) * p.predictSafety;   // deeper iterations tend to grow faster
-        if (p.maxNodes > 0 && totalNodesThink() + iter.nodes * growth > p.maxNodes) return true;
+        if (nodeBudget > 0 && totalNodesThink() + iter.nodes * growth > nodeBudget) return true;
         if (p.predictStop) return elapsed + iter.ms * growth > timeBudget;
       }
       return elapsed > timeBudget * 0.45;                    // next iteration unlikely to finish
     }
-    let t0Think = 0, timeBudget = 0, totalNodesThink = () => nodes;
+    let t0Think = 0, timeBudget = 0, totalNodesThink = () => nodes, nodeBudget = 0;
 
     // ── Step 16 (user, 2026-11-18 game reports): pháo trống, tượng nhòm tâm, releasing hidden pieces, wasted moves ──
 
@@ -1014,7 +1014,9 @@ JieqiBots.module(function (root) {
         && J._zobrist && J.kingSquare(state.board, 'r') >= 0 && J.kingSquare(state.board, 'b') >= 0
         ? FS.createFastTree(J, ctx, w, state, TIMEOUT) : null;
       // eco (step 15): hard node cap – the iteration in progress is cut like a timeout
-      if (p.depth <= 0 && p.maxNodes > 0) { nodeLimit = p.maxNodes; if (tree) tree.setNodeLimit(p.maxNodes); }
+      // the node budget is a CPU budget: endgame nodes are cheaper (fewer pieces), so the same CPU buys more of them
+      nodeBudget = p.maxNodes > 0 ? Math.round(p.maxNodes * ((p.nodeScale && p.nodeScale[E.gamePhase(state, w)]) || 1)) : 0;
+      if (p.depth <= 0 && nodeBudget > 0) { nodeLimit = nodeBudget; if (tree) tree.setNodeLimit(nodeBudget); }
       if (tree) tree.setDeadline(deadline);
       const usedNodes = () => (tree ? tree.nodes() : nodes);
       totalNodesThink = usedNodes;
@@ -1088,7 +1090,7 @@ JieqiBots.module(function (root) {
       openingOrder: true, revealTopK: 4, revealTopKRoot: 8, randomness: 0, drawThreshold: -0.5,
       ttKeep: false, qRevealUnknown: false,
       fast: true,           // tree search on the fast mutable position (lib/fastsearch.js); false = engine states (reference)
-      maxNodes: 0, predictStop: false, predictSafety: 1.5, easyMargin: 0, easyMinDepth: 3, minDepth: 0,   // eco (step 15): off here, on in level-4 ("Đấu với máy")
+      maxNodes: 0, predictStop: false, predictSafety: 1.5, easyMargin: 0, easyMinDepth: 3, minDepth: 0, nodeScale: null,   // eco (step 15): off here, on in level-4 ("Đấu với máy")
       revealSkipRoles: '', revealTopKDeveloped: 0, developedCount: 3, pawnOrder: 'edge', keepThreatened: true, keepThreatenedMinBig: 3,
       hiddenTrapped: 0.3,   // evaluation weight (bots/lib/eval.js): penalty per own hidden piece that cannot be revealed safely
       horseReach: 0,        // evaluation weight (off: lost in the arena at 0.3); replaced by the root horseBlockBonus
@@ -1115,8 +1117,9 @@ JieqiBots.module(function (root) {
     chooseMove(state, J, ctx) {
       const w = E.resolveWeights(ctx.params);
       const p = { ...ctx.params };
-      for (const k of ['opening', 'middlegame', 'endgame']) {           // allow 'phaseTime.middlegame=2'
+      for (const k of ['opening', 'middlegame', 'endgame']) {           // allow 'phaseTime.middlegame=2', 'nodeScale.endgame=2'
         if (p[`phaseTime.${k}`] != null) p.phaseTime = { ...p.phaseTime, [k]: p[`phaseTime.${k}`] };
+        if (p[`nodeScale.${k}`] != null) p.nodeScale = { ...p.nodeScale, [k]: p[`nodeScale.${k}`] };
       }
       const c = { ...ctx, params: p };
       const r = createSearcher(J, c, w).think(state, thinkTime(state, c, w));
@@ -1203,6 +1206,8 @@ JieqiBots.module(function (root) {
 
   // Step 15 (user, 2026-11-17: an iPhone got hot after ~10 minutes): CPU budget per move, used by level-4
   // minDepth 3 (step 17): always finish depth 3 – the node prediction sometimes stopped at depth 2 (game 2026-11-19 #14)
-  const ECO_PARAMS = { maxNodes: 1200000, predictStop: true, easyMargin: 3, minDepth: 3 };
+  // nodeScale (2026-11-23): the node budget per phase, so that the CPU time per move is the same in every phase –
+  // measured ≈ 470 nodes/ms in the opening / middlegame, ≈ 625 in the endgame (fewer pieces) → endgame × 1.4
+  const ECO_PARAMS = { maxNodes: 1200000, predictStop: true, easyMargin: 3, minDepth: 3, nodeScale: { opening: 1, middlegame: 1, endgame: 1.4 } };
   Bots.lib.search = { createSearcher, outcomes, hashState, ECO_PARAMS };
 });

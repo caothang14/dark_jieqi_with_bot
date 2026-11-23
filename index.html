@@ -19,6 +19,13 @@
         <div id="layer"></div>
       </div>
       <div id="clockR" class="clock r"><span class="who">Đỏ</span><span class="time">--:--</span></div>
+      <div id="reviewBar" class="review" hidden>
+        <button id="revFirst" class="secondary" title="Về đầu ván (Home)">⏮</button>
+        <button id="revPrev" class="secondary" title="Nước trước (←)">◀</button>
+        <span id="revLabel"></span>
+        <button id="revNext" class="secondary" title="Nước sau (→)">▶</button>
+        <button id="revLast" class="secondary" title="Nước cuối (End)">⏭</button>
+      </div>
     </section>
 
     <aside class="panel">
@@ -72,6 +79,13 @@
         <label>Cộng giây/nước <input type="number" id="customInc" min="0" max="120" value="0" /></label>
       </div>
       <p id="tcNote" class="note" hidden>Thời gian mới sẽ áp dụng khi bấm "Ván mới".</p>
+      <label class="field">Nước đầu tiên
+        <select id="firstMove">
+          <option value="normal">Thường</option>
+          <option value="back">Đi tiên nước dưới (không được mở Tốt)</option>
+        </select>
+      </label>
+      <p id="firstNote" class="note" hidden>Luật mới sẽ áp dụng khi bấm "Ván mới".</p>
       <label class="field check"><input type="checkbox" id="hint" /> Hiện quân gốc trên quân úp</label>
       <label class="field check"><input type="checkbox" id="showEval" /> Hiện đánh giá thế cờ</label>
       <div id="evalBox" class="eval-box" hidden></div>
@@ -102,20 +116,36 @@
         <div><span class="label">Đen còn úp:</span> <span id="poolB"></span></div>
       </div>
 
-      <h2>Biên bản</h2>
+      <div class="log-head">
+        <h2>Biên bản</h2>
+        <button id="copyLog" class="secondary mini" title="Sao chép biên bản (kèm Seed) vào clipboard">📋 Sao chép</button>
+      </div>
       <ol id="log" class="log"></ol>
       <p class="seed">Seed: <span id="seed"></span></p>
+      <div class="buttons">
+        <button id="openLog" class="secondary" title="Dán biên bản + Seed để xem lại một ván">Mở biên bản…</button>
+      </div>
+      <div id="importBox" class="import" hidden>
+        <textarea id="importText" rows="6" placeholder="Dán biên bản vào đây, kèm dòng &quot;Seed: …&quot; ở cuối (nếu có)"></textarea>
+        <p id="importError" class="note" hidden></p>
+        <div class="buttons">
+          <button id="importGo">Mở để xem lại</button>
+          <button id="importCancel" class="secondary">Huỷ</button>
+        </div>
+      </div>
+      <p id="importNote" class="note" hidden></p>
       <p class="seed">Cập nhật: <span id="version"></span></p>
     </aside>
   </main>
 
   <!-- ?v=: version tag of the files, changed on every update (npm run bump) so browsers never mix cached old files with new ones -->
-  <script src="engine.js?v=20261120-1121"></script>
-  <script src="clock.js?v=20261120-1121"></script>
-  <script src="bots/registry.js?v=20261120-1121"></script>
-  <script src="bots/manifest.js?v=20261120-1121"></script>
-  <script src="bots/worker.js?v=20261120-1121"></script>
+  <script src="engine.js?v=20261123-1020"></script>
+  <script src="gamelog.js?v=20261123-1020"></script>
+  <script src="clock.js?v=20261123-1020"></script>
+  <script src="bots/registry.js?v=20261123-1020"></script>
+  <script src="bots/manifest.js?v=20261123-1020"></script>
+  <script src="bots/worker.js?v=20261123-1020"></script>
   <!-- ui.js loads the bots listed in bots/manifest.js itself (with the same ?v=) -->
-  <script src="ui.js?v=20261120-1121"></script>
+  <script src="ui.js?v=20261123-1020"></script>
 </body>
 </html>

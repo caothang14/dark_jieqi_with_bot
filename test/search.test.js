@@ -508,3 +508,15 @@ test('step 17: game 2026-11-19 move 18 – one Rook on the f-file is no danger, 
   for (const [n, fn] of tests) { await fn(); console.log('✓', n); }
   console.log(`\n${tests.length} tests passed`);
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// game 2026-11-23 (seed 1060569501), moves 1–55: Black's Rook g3 is attacked by the Horse e2
+const GAME_1123 = 'Đỏ: [úp Mã]→Pháo h0→g2 Đen: [úp Tốt]→Xe i6→i5 Đỏ: [úp Tốt]→Tốt i3→i4 Đen: Xe i5→e5 Đỏ: [úp Tượng]→Tốt g0→e2 Đen: [úp Tốt]→Tốt g6→g5 Đỏ: [úp Tốt]→Pháo c3→c4 Đen: [úp Tượng]→Tượng c9→a7 Đỏ: [úp Tốt]→Mã a3→a4 Đen: [úp Tốt]→Xe a6→a5 Đỏ: [úp Mã]→Tượng b0→c2 Đen: Tượng a7→c5 Đỏ: [úp Tốt]→Xe e3→e4 Đen: [úp Pháo]→Tốt b7→b3 Đỏ: [úp Pháo]→Xe b2→b1 Đen: Xe e5→e4 ăn Xe Đỏ: Tượng c2→e4 ăn Xe Đen: Xe a5→b5 Đỏ: Pháo c4→c6 ăn Mã (úp) Đen: [úp Xe]→Pháo a9→a4 ăn Mã Đỏ: [úp Xe]→Tốt a0→a4 ăn Pháo Đen: [úp Mã]→Tượng b9→c7 Đỏ: Tượng e4→g6 Đen: [úp Mã]→Tốt h9→i7 Đỏ: Pháo g2→g5 ăn Tốt Đen: Xe b5→b6 Đỏ: Tượng g6→e4 Đen: [úp Tốt]→Sĩ e6→e5 Đỏ: Pháo g5→g6 Đen: Xe b6→b4 Đỏ: Tốt e2→e3 Đen: [úp Pháo]→Sĩ h7→h3 Đỏ: Pháo g6→e6 Đen: [úp Xe]→Mã i9→i8 Đỏ: Xe b1→f1 Đen: Xe b4→a4 ăn Tốt Đỏ: Tượng e4→g6 Đen: Xe a4→f4 Đỏ: Xe f1→b1 Đen: Mã i8→g7 Đỏ: Xe b1→b3 ăn Tốt Đen: Mã g7→e6 ăn Pháo Đỏ: Pháo c6→b6 Đen: Tượng c5→e7 Đỏ: Pháo b6→b9 Đen: Tượng e7→c9 Đỏ: Xe b3→b6 Đen: Xe f4→f6 Đỏ: Tượng g6→e4 Đen: [úp Tượng]→Tốt g9→e7 Đỏ: Xe b6→b5 Đen: Xe f6→f3 Đỏ: Xe b5→b3 Đen: Xe f3→g3 ăn Tốt (úp) Đỏ: [úp Tượng]→Mã c0→e2';
+test('root ties: a penalised move that only failed low does not overtake the best move (game 2026-11-23 #56)', async () => {
+  // (alpha + pen) - pen came out 1 ulp above alpha → Mã e6→g7 replaced Xe g3→f3 and the Rook was lost
+  const { s, history } = replayLog(GAME_1123, 55);
+  const play = (spec) => bots.resolve(spec).chooseMove(J.viewFor(s, s.turn), J, { ...ctx(s.turn), history });
+  const old = await play('level-4:depth=8,rootEps=0');
+  const r = await play('level-4:depth=8');
+  assert.strictEqual(name(old.move), 'e6→g7', 'the old root loop picks the fail-low move');
+  assert.ok(name(r.move).startsWith('g3→'), `the Rook is saved (played ${name(r.move)})`);
+});

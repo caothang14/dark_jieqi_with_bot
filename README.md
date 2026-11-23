@@ -108,6 +108,7 @@ Simplifications compared with the full rules (may be added later): the exception
 | File | Role |
 |---|---|
 | `engine.js` | Game rules, no DOM. Works in the browser (`window.Jieqi`) and in Node (`require('./engine')`) |
+| `gamelog.js` | Game log (biên bản): format, parse and replay a game – used by the review feature |
 | `clock.js` | Two-sided clock (increment per move, pause, save/restore on undo) |
 | `ui.js` | Draws the board, handles clicks, move list; Human/bot selection for each side. No undo (removed 2026-11-16). Shows "Cập nhật: dd/mm/yyyy hh:mm" from the `?v=` version tag (`npm run bump`) |
 | `bots/registry.js` | Bot registration + the shared interface (`JieqiBots`) |
@@ -358,6 +359,13 @@ Exemptions (rules 2–4): taking a revealed R/C/H, the mover attacked and undefe
 
 Arena vs `search-v9` (0.5 s/move): as first specified, rule 2 also lifted root reveal pruning (`behindNoRootPrune=true`) → **1 win in 12 games** (the root then holds ~60 moves: far too shallow) – now off. With pruning kept, 76 games (`--seed 1001` + `--seed 1101`, 38 each): **53.3% (+38 =5 −33, ≈ +23 Elo, LOS ≈ 72%)** – the two seed sets disagree (43.4% / 63.2%), so not significant. Rule 6 alone (`search-v9:palaceGuardBonus=1`, 50 games, `--seed 1201`): 52.0% (+25 =2 −23, neutral).
 
+### Root tie bug fix (2026-11-23)
+
+In a reported game the bot let its Rook be taken (Mã e6→g7 while the Rook on g3 was attacked). The cause was a
+rounding error at the root: a move with a style penalty/bonus that was only proven "not better" could, by one
+floating-point unit, look better than the best move. Root scores are now compared with a small tolerance
+(`rootEps`). Previous version: hidden bot `search-v13`.
+
 ### Keep the King home (step 13)
 
 User's experience (2026-11-13): experts rarely move the King. In a game the bot recaptured a Cannon on e8 with the King (e9xe8) instead of the hidden Advisor-square piece – a near tie (+2.21 vs +1.98 at depth 4), decided by the 1/3 chance that the hidden piece turns out a Pawn, which then stands on the palace centre (`P.palaceCenter = −1`).
@@ -372,6 +380,23 @@ hidden Horse / Elephant of that wing so the hidden corner Rook guards the square
 (0.4), and do not reveal the Advisor-square piece itself (−0.5: it may not be an Advisor, and a Pawn on the palace
 centre boxes the King in). The step-12 "palaceGuardBonus" is off. The battery-saving `level-4` now always finishes
 depth 3 (same 1.2M-node cap). Reference `search-v12`.
+
+### Rule option: "đi tiên nước dưới"
+
+`rules.firstMoveBack` (UI: "Nước đầu tiên" → "Đi tiên nước dưới"): the very first move of the game may not open one of
+the 5 hidden Pawns; it must be a piece of the back rows. The second player's first move is free.
+
+### Endgame budget
+
+The battery-saving bot's budget is CPU per move, counted in nodes: endgame nodes are cheaper (fewer pieces), so the
+endgame budget is 1.4 × the opening's (1.68M instead of 1.2M nodes) – the same thinking time, about half a ply deeper.
+
+### Game review
+
+Once a game is over, step through it with the buttons under the board (⏮ ◀ ▶ ⏭, or the arrow / Home / End keys), or
+click a line of the log. "📋 Sao chép" (next to the log heading, any time) copies the log with its seed to the clipboard; "Mở biên bản…" opens a pasted log (with its
+"Seed: …" line) for review – with the right seed the game is rebuilt exactly, otherwise the identities written in the
+log are used.
 
 ### Hidden information
 
