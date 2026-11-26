@@ -515,8 +515,26 @@ test('root ties: a penalised move that only failed low does not overtake the bes
   // (alpha + pen) - pen came out 1 ulp above alpha → Mã e6→g7 replaced Xe g3→f3 and the Rook was lost
   const { s, history } = replayLog(GAME_1123, 55);
   const play = (spec) => bots.resolve(spec).chooseMove(J.viewFor(s, s.turn), J, { ...ctx(s.turn), history });
-  const old = await play('level-4:depth=8,rootEps=0');
-  const r = await play('level-4:depth=8');
+  const old = await play('level-4:depth=8,rootEps=0,hangPrune=false');
+  const r = await play('level-4:depth=8,hangPrune=false');
   assert.strictEqual(name(old.move), 'e6→g7', 'the old root loop picks the fail-low move');
   assert.ok(name(r.move).startsWith('g3→'), `the Rook is saved (played ${name(r.move)})`);
+});
+
+test('hangPrune: a quiet move that gives the piece away is recognised (hidden Pawn into a revealed Pawn\'s mouth, undefended square)', () => {
+  const S = bots.lib.search;
+  const sq = (n) => J.idx('abcdefghi'.indexOf(n[0]), 9 - Number(n[1]));
+  const mv = (a, b) => ({ from: sq(a), to: sq(b) });
+  let s = J.createGame({ seed: 5 });
+  s = J.makeMove(s, mv('a3', 'a4'), { revealAs: 'P' });          // Red Pawn revealed on a4, facing a5
+  assert.strictEqual(S.hangingMove(J, s, mv('a6', 'a5')), true, 'hidden a6 steps into the Pawn\'s mouth (defended, still a loss)');
+  assert.strictEqual(S.hangingMove(J, s, mv('c6', 'c5')), false, 'c5 is not attacked');
+  assert.strictEqual(S.hangingMove(J, s, mv('e9', 'e8')), false, 'King moves never count');
+  s = J.makeMove(s, mv('c6', 'c5'), { revealAs: 'P' });
+  s = J.makeMove(s, mv('b2', 'b1'), { revealAs: 'R' });
+  s = J.makeMove(s, mv('b7', 'b4'), { revealAs: 'C' });
+  assert.strictEqual(S.hangingMove(J, s, mv('c3', 'c4')), true, 'hidden c3 steps into the revealed c5 Pawn');
+  assert.strictEqual(S.hangingMove(J, s, mv('b1', 'h1')), true, 'Rook onto h1: the hidden h7 Cannon hits it over h2, nothing defends');
+  assert.strictEqual(S.hangingMove(J, s, mv('b1', 'd1')), false);
+  assert.strictEqual(S.hangingMove(J, s, mv('g3', 'g4')), false);
 });

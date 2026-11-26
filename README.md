@@ -359,6 +359,13 @@ Exemptions (rules 2–4): taking a revealed R/C/H, the mover attacked and undefe
 
 Arena vs `search-v9` (0.5 s/move): as first specified, rule 2 also lifted root reveal pruning (`behindNoRootPrune=true`) → **1 win in 12 games** (the root then holds ~60 moves: far too shallow) – now off. With pruning kept, 76 games (`--seed 1001` + `--seed 1101`, 38 each): **53.3% (+38 =5 −33, ≈ +23 Elo, LOS ≈ 72%)** – the two seed sets disagree (43.4% / 63.2%), so not significant. Rule 6 alone (`search-v9:palaceGuardBonus=1`, 50 games, `--seed 1201`): 52.0% (+25 =2 −23, neutral).
 
+### Skipping moves that give material away (2026-11-25)
+
+Inside the search tree the bot no longer looks at quiet moves that simply hand over a piece: landing on a square the
+opponent attacks and nobody defends, or putting a hidden piece / Rook / Cannon / Horse into the mouth of a revealed
+enemy Pawn (moves that give check are kept). Such reveals also no longer use up one of the few reveal moves the bot
+examines, so safer reveals get searched instead. Previous version: hidden bot `search-v14`.
+
 ### Root tie bug fix (2026-11-23)
 
 In a reported game the bot let its Rook be taken (Mã e6→g7 while the Rook on g3 was attacked). The cause was a
@@ -394,7 +401,7 @@ endgame budget is 1.4 × the opening's (1.68M instead of 1.2M nodes) – the sam
 ### Game review
 
 Once a game is over, step through it with the buttons under the board (⏮ ◀ ▶ ⏭, or the arrow / Home / End keys), or
-click a line of the log. "📋 Sao chép" (next to the log heading, any time) copies the log with its seed to the clipboard; "Mở biên bản…" opens a pasted log (with its
+click a line of the log; ▷ plays the moves by itself (one per second), ❚❚ (or Space) pauses. "📋 Sao chép" (next to the log heading, any time) copies the log with its seed to the clipboard; "Mở biên bản…" opens a pasted log (with its
 "Seed: …" line) for review – with the right seed the game is rebuilt exactly, otherwise the identities written in the
 log are used.
 

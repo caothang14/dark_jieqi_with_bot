@@ -65,6 +65,9 @@
   let botInfos = [];        // botInfos[i] = info returned by the bot for the move that produced history[i]
   let reviewIdx = null;     // after the game: index in history of the position shown (null = the final position)
   let imported = null;      // { exact, unknown } when the game was opened from a pasted log
+  const AUTO_STEP_MS = 1000;
+  let autoPlay = false;     // review: step to the next move every AUTO_STEP_MS
+  let autoTimer = null;
   const current = () => history[history.length - 1];
   const reviewing = () => reviewIdx !== null && reviewIdx < history.length - 1;
   const displayState = () => (reviewing() ? history[reviewIdx] : revealedState || current());
@@ -340,6 +343,30 @@
     $('revLabel').textContent = i === 0 ? `Đầu ván (${n} nước)` : `Nước ${i}/${n}`;
     $('revFirst').disabled = $('revPrev').disabled = i === 0;
     $('revNext').disabled = $('revLast').disabled = i === n;
+    $('revAuto').textContent = autoPlay ? '❚❚' : '▷';
+    $('revAuto').classList.toggle('playing', autoPlay);
+    $('revAuto').disabled = n === 0;
+  }
+
+  /** Review autoplay: (re)arm the timer for the next move; stops at the last move. */
+  function scheduleAuto() {
+    clearTimeout(autoTimer);
+    autoTimer = null;
+    if (!autoPlay || !gameResult()) { autoPlay = false; return; }
+    const i = reviewing() ? reviewIdx : history.length - 1;
+    if (i >= history.length - 1) { autoPlay = false; return; }
+    autoTimer = setTimeout(() => { autoTimer = null; reviewStep(1); }, AUTO_STEP_MS);
+  }
+  function stopAuto() { autoPlay = false; clearTimeout(autoTimer); autoTimer = null; }
+  function toggleAuto() {
+    if (!gameResult() || history.length < 2) return;
+    if (autoPlay) stopAuto();
+    else {
+      autoPlay = true;
+      if (!reviewing()) { reviewIdx = 0; revealedState = null; }     // at the end: play again from the start
+      scheduleAuto();
+    }
+    render();
   }
 
   function setReview(i) {
@@ -348,6 +375,7 @@
     i = Math.max(0, Math.min(n, i));
     reviewIdx = i === n ? null : i;
     selected = -1;
+    scheduleAuto();       // a manual step keeps playing (if on) from the new position
     render();
   }
   const reviewStep = (d) => setReview((reviewing() ? reviewIdx : history.length - 1) + d);
@@ -398,6 +426,8 @@
     pendingConfirm = null;
     selected = -1;
     reviewIdx = 0;
+    autoPlay = true;      // an opened log plays by itself; ⏸ to look closer
+    scheduleAuto();
     openImport(false);
     $('importNote').textContent = r.exact ? `Đã mở ván ${history.length - 1} nước (khớp Seed ${r.seed}).`
       : `Đã mở ván ${history.length - 1} nước. ${r.seed == null ? 'Không có Seed' : `Seed ${r.seed} không khớp`}: quân úp đọc theo biên bản`
@@ -466,6 +496,7 @@
 
   function revealAll() {
     if (!gameResult()) return;
+    stopAuto();
     reviewIdx = null;
     revealedState = J.revealAll(current());
     render();
@@ -613,6 +644,7 @@
     endResult = null;
     revealedState = null;
     reviewIdx = null;
+    stopAuto();
     imported = null;
     $('importNote').hidden = true;
     pendingConfirm = null;
@@ -744,6 +776,7 @@
   $('revPrev').addEventListener('click', () => reviewStep(-1));
   $('revNext').addEventListener('click', () => reviewStep(1));
   $('revLast').addEventListener('click', () => setReview(Infinity));
+  $('revAuto').addEventListener('click', toggleAuto);
   $('copyLog').addEventListener('click', copyLog);
   $('openLog').addEventListener('click', () => openImport($('importBox').hidden));
   $('importGo').addEventListener('click', importLog);
@@ -758,7 +791,10 @@
   $('playerR').addEventListener('change', onPlayersChange);
   $('playerB').addEventListener('change', onPlayersChange);
   document.addEventListener('keydown', (e) => {
-    if (e.key === ' ' && e.target === document.body) { e.preventDefault(); togglePause(); }
+    if (e.key === ' ' && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+      if (gameResult()) { e.preventDefault(); toggleAuto(); }                     // review: autoplay on/off
+      else if (e.target === document.body) { e.preventDefault(); togglePause(); }
+    }
     // review keys once the game is over (not while typing in a field)
     if (gameResult() && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
       const act = { ArrowLeft: () => reviewStep(-1), ArrowRight: () => reviewStep(1), Home: () => setReview(0), End: () => setReview(Infinity) }[e.key];

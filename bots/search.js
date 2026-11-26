@@ -182,6 +182,31 @@ JieqiBots.module(function (root) {
     return b2;
   }
 
+  /** A revealed Pawn of `by` attacks square sq on board b (forward; sideways once across the river). */
+  function pawnHits(J, b, sq, by) {
+    const x = J.X(sq), y = J.Y(sq), fwd = by === 'r' ? -1 : 1;
+    const isPawn = (q) => q && q.side === by && !q.hidden && q.type === 'P';
+    if (y - fwd >= 0 && y - fwd <= 9 && isPawn(b[J.idx(x, y - fwd)])) return true;
+    const crossedHere = by === 'r' ? y <= 4 : y >= 5;
+    return crossedHere && ((x > 0 && isPawn(b[J.idx(x - 1, y)])) || (x < 8 && isPawn(b[J.idx(x + 1, y)])));
+  }
+
+  /**
+   * hangPrune (2026-11-25, user): a quiet move that just gives material away – the mover lands on a square the enemy
+   * attacks and nobody defends, or a hidden piece / Rook / Cannon / Horse steps into the mouth of a revealed enemy Pawn.
+   * Not when the move gives check (King moves are never "hanging": they are illegal into an attack anyway).
+   */
+  function hangingMove(J, state, m) {
+    const pc = state.board[m.from];
+    if (state.board[m.to] || (!pc.hidden && pc.type === 'K')) return false;
+    const side = state.turn, enemy = J.opp(side), b2 = boardAfter(state, m);
+    if (!J.isSquareAttacked(b2, m.to, enemy)) return false;
+    const k = J.kingSquare(b2, enemy);
+    if (k >= 0 && J.isSquareAttacked(b2, k, side)) return false;
+    if (!J.isSquareAttacked(b2, m.to, side)) return true;
+    return (pc.hidden || pc.type === 'R' || pc.type === 'C' || pc.type === 'H') && pawnHits(J, b2, m.to, enemy);
+  }
+
   /** Number of revealed Rooks, Cannons and Horses of `side`. */
   function bigPiecesOut(state, side) {
     let n = 0;
@@ -427,6 +452,10 @@ JieqiBots.module(function (root) {
       for (let i = 0; i < moves.length; i++) {
         const m = moves[i];
         const quiet = !state.board[m.to];
+        // hangPrune: skip quiet moves that give material away (after at least one move was searched); they do not
+        // take a place among the top revealK reveal moves either
+        const hang = p.hangPrune && quiet && !inCheck && best > -INF && hangingMove(J, state, m);
+        if (hang && p.hangFreeSlot) continue;
         // Prune reveal moves: below the root only consider the top revealK (non-capturing) reveal moves by
         // priority. Captures, moves of revealed pieces and positions in check: always fully considered.
         if (quiet && !inCheck && state.board[m.from].hidden) {
@@ -437,6 +466,7 @@ JieqiBots.module(function (root) {
               // below the root, a hidden piece in danger may always try to run away
               && !(keepThreatenedHere && isThreatened(state, m.from))) continue;
         }
+        if (hang) continue;                        // hangFreeSlot=false: the hanging reveal used up its place
         let v;
         // LMR: late quiet move → search 1 ply shallower with a null window; re-search at full depth if it surprises
         if (p.lmr && depth >= p.lmrMinDepth && i >= p.lmrAfter && quiet && !inCheck && !(p.lmrPalaceExempt && attacksPalace(state, m))) {
@@ -994,7 +1024,9 @@ JieqiBots.module(function (root) {
         || (mode === 'behind' && p.behindNoRootPrune);
       if (p.revealTopKRoot > 0 && !J.isInCheck(state) && !keepAll) {
         let seen = 0;
-        const kept = rootMoves.filter((m) => state.board[m.to] || !state.board[m.from].hidden || m._s16 < 0 || ++seen <= p.revealTopKRoot);
+        // hangPrune: a reveal that gives the piece away is still searched at the root but takes no place among the top K
+        const kept = rootMoves.filter((m) => state.board[m.to] || !state.board[m.from].hidden || m._s16 < 0
+          || (p.hangPrune && p.hangFreeSlot && hangingMove(J, state, m)) || ++seen <= p.revealTopKRoot);
         if (kept.length) rootMoves = kept;
       }
       const rootInCheck = J.isInCheck(state);
@@ -1042,7 +1074,9 @@ JieqiBots.module(function (root) {
             }
             m._s = v;
             searched++;
-            if (v > iterScore) { iterScore = v; iterBest = m; }
+            // (alpha + pen) - pen can come out 1 ulp above alpha: a move that only failed low (its value is an upper
+            // bound equal to alpha) must not overtake the real best move – game 2026-11-23 #56 lost a Rook that way
+            if (v > iterScore + p.rootEps) { iterScore = v; iterBest = m; }
             if (v > alpha && !p.randomness && !p.debug) alpha = v;     // randomness: keep a full window → exact scores
           }
         } catch (e) {
@@ -1085,7 +1119,7 @@ JieqiBots.module(function (root) {
       // about 4 s per move in the opening (to search deeper there), 3 s in the middlegame and endgame
       depth: 0, maxDepth: 30, maxTimeMs: 4000, timeScale: 1,
       phaseTime: { opening: 1, middlegame: 0.75, endgame: 0.75 },
-      qDepth: 6, qHiddenPly: 1, qCheckPly: 2, deltaMargin: 2, chanceBound: 30, probe: true, tt: true, ttSize: 500000,
+      rootEps: 1e-6, hangPrune: true, hangFreeSlot: true, qDepth: 6, qHiddenPly: 1, qCheckPly: 2, deltaMargin: 2, chanceBound: 30, probe: true, tt: true, ttSize: 500000,
       nullMove: true, nullR: 2, nullMinDepth: 3, lmr: true, lmrMinDepth: 2, lmrAfter: 4, pvs: false, repetition: true,
       openingOrder: true, revealTopK: 4, revealTopKRoot: 8, randomness: 0, drawThreshold: -0.5,
       ttKeep: false, qRevealUnknown: false,
@@ -1189,6 +1223,16 @@ JieqiBots.module(function (root) {
     params: { ...STEP17_OFF },
   });
   Bots.variant('search', {
+    id: 'search-v13', name: 'Bot tìm kiếm (bước 17)', hidden: true,
+    description: '[Tham chiếu] Bản trước bản sửa lỗi làm tròn ở gốc (nước bị phạt fail-low có thể vượt nước tốt nhất).',
+    params: { rootEps: 0, hangPrune: false },
+  });
+  Bots.variant('search', {
+    id: 'search-v14', name: 'Bot tìm kiếm (trước bỏ nước nộp quân)', hidden: true,
+    description: '[Tham chiếu] Bản trước khi bỏ các nước tự nộp quân trong cây tìm kiếm (hangPrune) – giữ lại để đo tiến bộ.',
+    params: { hangPrune: false },
+  });
+  Bots.variant('search', {
     id: 'search-fast', name: 'Bot tìm kiếm (nhanh)',
     description: 'Như Bot tìm kiếm nhưng chỉ nghĩ tối đa 0,3 giây mỗi nước.',
     params: { maxTimeMs: 300, phaseTime: { opening: 1, middlegame: 1, endgame: 1 } },
@@ -1209,5 +1253,5 @@ JieqiBots.module(function (root) {
   // nodeScale (2026-11-23): the node budget per phase, so that the CPU time per move is the same in every phase –
   // measured ≈ 470 nodes/ms in the opening / middlegame, ≈ 625 in the endgame (fewer pieces) → endgame × 1.4
   const ECO_PARAMS = { maxNodes: 1200000, predictStop: true, easyMargin: 3, minDepth: 3, nodeScale: { opening: 1, middlegame: 1, endgame: 1.4 } };
-  Bots.lib.search = { createSearcher, outcomes, hashState, ECO_PARAMS };
+  Bots.lib.search = { createSearcher, outcomes, hashState, ECO_PARAMS, hangingMove };
 });

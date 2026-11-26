@@ -19,7 +19,7 @@ JieqiBots.module(function (root) {
   const ORDER_VALUE = [0, 0, 2, 1, 4, 9, 4.5, 1];
   const HIDDEN_ORDER_VALUE = 3;
   const HID = 8, BLK = 16;
-  const A = 2, E = 3, H = 4, R = 5, C = 6, P = 7;
+  const K = 1, A = 2, E = 3, H = 4, R = 5, C = 6, P = 7;
 
   /** Params the fast tree does not implement (search.js then keeps the engine-state search). */
   function unsupportedParams(p) {
@@ -277,6 +277,29 @@ JieqiBots.module(function (root) {
       }
       return false;
     }
+    /** search.js hangingMove (hangPrune): the quiet move from→to gives the mover away. */
+    function hanging(from, to) {
+      const b = pos.b, pc = b[from], side = pos.turn, enemy = side ^ 1, kind = pc & 7, hid = pc & HID;
+      if (b[to] || (!hid && kind === K)) return false;
+      b[to] = pc; b[from] = 0;
+      let r = false;
+      if (pos.attacked(to, enemy)) {
+        const k = pos.kingSq[enemy];
+        if (!(k >= 0 && pos.attacked(k, side))) {
+          r = !pos.attacked(to, side) || ((hid || kind === R || kind === C || kind === H) && pawnHits(to, enemy));
+        }
+      }
+      b[from] = pc; b[to] = 0;
+      return r;
+    }
+    /** A revealed Pawn of `by` attacks sq (forward; sideways once across the river). */
+    function pawnHits(sq, by) {
+      const b = pos.b, x = SX[sq], y = SY[sq], fwd = by === 0 ? -1 : 1, code = (by << 4) | P;
+      const yb = y - fwd;
+      if (yb >= 0 && yb <= 9 && b[yb * 9 + x] === code) return true;
+      const crossedHere = by === 0 ? y <= 4 : y >= 5;
+      return crossedHere && ((x > 0 && b[sq - 1] === code) || (x < 8 && b[sq + 1] === code));
+    }
     const ttStore = (key, depth, value, flag, move, ply) => {
       if (TT.size > p.ttSize) TT.clear();
       if (value > MATE_ZONE) value += ply; else if (value < -MATE_ZONE) value -= ply;
@@ -326,10 +349,13 @@ JieqiBots.module(function (root) {
         const m = moves[i];
         const from = (m / 90) | 0, to = m - from * 90;
         const quiet = !pos.b[to];
+        const hang = p.hangPrune && quiet && !inCheck && best > -INF && hanging(from, to);
+        if (hang && p.hangFreeSlot) continue;
         if (quiet && !inCheck && (pos.b[from] & HID)) {
           if (revealK > 0 && ++revealsSeen > revealK && best > -INF
               && !(keepThreatenedHere && isThreatened(from))) continue;
         }
+        if (hang) continue;
         let v;
         if (p.lmr && depth >= p.lmrMinDepth && i >= p.lmrAfter && quiet && !inCheck && !(p.lmrPalaceExempt && attacksPalace(from, to))) {
           v = moveValue(m, alpha, alpha + NULL_WINDOW, depth - 2, ply, 0);
