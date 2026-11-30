@@ -545,6 +545,8 @@ JieqiBots.module(function (root) {
       if (!mover.hidden) {
         const tr = tradeHiddenAdj(state, m);
         if (tr) return tr;
+        const eq = earlyQuietAdj(state, m);
+        if (eq) return eq;
         // "the enemy piece is already dead – leave it": our revealed edge Pawn on its river bank already holds the
         // enemy's hidden edge Pawn opposite (the square between them is ours). Pushing it on walks into that hidden
         // Pawn's mouth for nothing – reveal a piece instead (any phase; not when our Pawn is itself attacked)
@@ -577,6 +579,18 @@ JieqiBots.module(function (root) {
       if (threatened) return 0;
       if (mover.role === 'R' && p.hiddenRookCaptureMalus > 0) return p.hiddenRookCaptureMalus;
       return 0;
+    }
+
+    /**
+     * earlyQuietMalus (2026-11-30): while more than earlyHiddenAbove hidden pieces are on the board, a quiet move of a
+     * revealed piece (not a capture, not a check, not escaping) costs this much – reveal new pieces first.
+     */
+    function earlyQuietAdj(state, m) {
+      if (!(p.earlyQuietMalus > 0) || state.board[m.to]) return 0;
+      let hidden = 0;
+      for (const pc of state.board) if (pc && pc.hidden) hidden++;
+      if (hidden <= p.earlyHiddenAbove || isThreatened(state, m.from) || givesCheck(state, m)) return 0;
+      return p.earlyQuietMalus;
     }
 
     function revealedCount(state, side, type) {
@@ -1188,7 +1202,7 @@ JieqiBots.module(function (root) {
       // about 4 s per move in the opening (to search deeper there), 3 s in the middlegame and endgame
       depth: 0, maxDepth: 30, maxTimeMs: 4000, timeScale: 1,
       phaseTime: { opening: 1, middlegame: 0.75, endgame: 0.75 },
-      rootEps: 1e-6, hangPrune: true, hangFreeSlot: true, qDepth: 6, qHiddenPly: 1, qCheckPly: 2, deltaMargin: 2, chanceBound: 30, probe: true, tt: true, ttSize: 500000,
+      rootEps: 1e-6, earlyQuietMalus: 0.4, earlyHiddenAbove: 20, hangPrune: true, hangFreeSlot: true, qDepth: 6, qHiddenPly: 1, qCheckPly: 2, deltaMargin: 2, chanceBound: 30, probe: true, tt: true, ttSize: 500000,
       nullMove: true, nullR: 2, nullMinDepth: 3, lmr: true, lmrMinDepth: 2, lmrAfter: 4, pvs: false, repetition: true,
       openingOrder: true, revealTopK: 4, revealTopKRoot: 8, randomness: 0, drawThreshold: -0.5,
       ttKeep: false, qRevealUnknown: false,
@@ -1248,7 +1262,7 @@ JieqiBots.module(function (root) {
   const STEP19_OFF = {
     hiddenRookBonus: 0, hiddenRookBonusEnd: 0, hiddenCannonBonus: 0, hiddenCannonBonusEnd: 0, blockedPawnValue: 0,
     advisorBlocked1: 0, advisorBlocked2: 0, advisorBlocked3: 0, revealRookMalus: 0, revealCannonMalus: 0,
-    cannonRaidRookRule: false, tradeHiddenMalus: 0, hiddenKeepBonus: 0,
+    cannonRaidRookRule: false, tradeHiddenMalus: 0, hiddenKeepBonus: 0, earlyQuietMalus: 0,
   };
   const STEP17_OFF = { ...STEP19_OFF, advisorGuardBonus: 0, advisorDefendBonus: 0, advisorRevealMalus: 0, palaceGuardBonus: 1, minDepth: 0, antiEmptyCannonBonus: 2.5 };
   const STEP16_OFF = {
@@ -1317,6 +1331,11 @@ JieqiBots.module(function (root) {
     id: 'search-v15', name: 'Bot tìm kiếm (trước dự đoán cuối ván)', hidden: true,
     description: '[Tham chiếu] Bản trước khi giảm hệ số an toàn dự đoán ở cuối ván (predictSafetyLate) – giữ lại để đo tiến bộ.',
     params: { ...STEP19_OFF, predictSafetyLate: 0 },
+  });
+  Bots.variant('search', {
+    id: 'search-v19', name: 'Bot tìm kiếm (bước 19)', hidden: true,
+    description: '[Tham chiếu] Bản trước bước 20 (phạt đi quân đã lật khi còn nhiều quân úp).',
+    params: { earlyQuietMalus: 0 },
   });
   Bots.variant('search', {
     id: 'search-v19-full', name: 'Bot tìm kiếm (bước 19 đủ luật)', hidden: true,

@@ -337,7 +337,7 @@ test('step 12: behind in revealed strength → reveal instead of the lone Rook r
     s = J.makeMove(s, { from: sq(f), to: sq(t) }, { ...(r ? { revealAs: r } : {}), ...(c ? { captureAs: c } : {}) });
   }
   // Black: Rook (9) vs Red Rook + Horse (13) → behind
-  const r = await think('search:depth=2,debug=true', s);
+  const r = await think('search-v16:depth=2,debug=true', s);
   const pen = (a, b) => r.info.root.find((x) => name(x) === `${a}→${b}`).pen;
   assert.strictEqual(pen('e3', 'h3'), 1);
   assert.ok(s.board[r.move.from].hidden, `plays a reveal, not ${name(r.move)}`);
@@ -589,4 +589,13 @@ test('step 19 root rules: revealed Horse/Rook trading for a defended hidden piec
   const st = J.createGame({ seed: 3 });
   close(await pen(st, 'a0→a1'), 1);                                          // quiet reveal of the hidden Rook
   close(await pen(st, 'b2→b1'), 0.5);                                        // … of the hidden Cannon
+});
+
+test('earlyQuietMalus: with many hidden pieces on the board a quiet move of a revealed piece is penalised', async () => {
+  const sq = (n) => J.idx('abcdefghi'.indexOf(n[0]), 9 - Number(n[1]));
+  let s = J.createGame({ seed: 3 });
+  s = J.makeMove(s, { from: sq('b2'), to: sq('b1') }, { revealAs: 'R' });
+  s = J.makeMove(s, { from: sq('i6'), to: sq('i5') }, { revealAs: 'P' });
+  const pen = async (spec) => (await rootOf(spec, s, [])).find('b1→c1').pen;
+  close((await pen('search:depth=1,revealTopKRoot=0')) - (await pen('search:depth=1,revealTopKRoot=0,earlyQuietMalus=0')), 0.4);
 });

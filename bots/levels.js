@@ -21,7 +21,7 @@ JieqiBots.module(function (root) {
       params: { depth: 2, randomness: 0.4 } },
     { level: 3, levelName: 'Khó', description: 'Tìm kiếm đầy đủ, nghĩ tối đa 0,5 giây mỗi nước.',
       params: { maxTimeMs: 500, phaseTime: { opening: 1, middlegame: 1, endgame: 1 } } },
-    { level: 4, levelName: 'Rất khó', description: 'Bot mặc định (bước 19): Xe/Pháo úp được quý hơn, quân úp bị đè/chắn bị chấm thấp, hạn chế đổi Mã/Pháo/Xe ngửa lấy quân úp. Có giới hạn khối lượng tính mỗi nước để máy đỡ nóng.',
+    { level: 4, levelName: 'Rất khó', description: 'Bot mặc định (bước 19): Xe/Pháo úp được quý hơn, quân úp bị đè/chắn bị chấm thấp, hạn chế đổi Mã/Pháo/Xe ngửa lấy quân úp, ưu tiên lật quân mới khi còn nhiều quân úp. Có giới hạn khối lượng tính mỗi nước để máy đỡ nóng.',
       params: { ...Bots.lib.search.ECO_PARAMS } },
   ];
 

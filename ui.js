@@ -59,6 +59,7 @@
   let revealedState = null; // copy with every hidden piece revealed, only for viewing after the game
   let pendingConfirm = null;
   let selected = -1;
+  let paused = false;       // game paused ("Tạm dừng"): no moves, the bot waits, the clock (if any) stops
   let botThinking = false;
   let thinkId = 0;          // incremented to abandon the current bot computation
   let thinkingSpec = null;  // spec of the bot that is thinking
@@ -128,13 +129,14 @@
       const ms = clock.remaining[side];
       el.querySelector('.time').textContent = ChessClock.format(ms);
       el.classList.toggle('active', clock.active === side);
-      el.classList.toggle('paused', clock.paused);
+      el.classList.toggle('paused', paused);
       el.classList.toggle('low', ms < LOW_TIME_MS);
       el.classList.toggle('flagged', clock.flagged === side);
     }
     const pauseBtn = $('pause');
-    pauseBtn.disabled = !(clock.running || clock.paused);
-    pauseBtn.textContent = clock.paused ? 'Tiếp tục' : 'Tạm dừng';
+    // any game in progress can be paused – also untimed games and before the first move (the clock may not run yet)
+    pauseBtn.disabled = !paused && !!gameResult();
+    pauseBtn.textContent = paused ? 'Tiếp tục' : 'Tạm dừng';
   }
 
   // ---------- Rendering ----------
@@ -251,7 +253,7 @@
     } else {
       st.className = `status ${s.turn}${botThinking ? ' thinking' : ''}`;
       st.textContent = `Lượt ${SIDE_VI[s.turn]}${inCheck ? ' – đang bị chiếu!' : ''}`
-        + `${botThinking ? ` (${playerName(s.turn)} đang nghĩ…)` : ''}${clock.paused ? ' – đang tạm dừng' : ''}`;
+        + `${botThinking ? ` (${playerName(s.turn)} đang nghĩ…)` : ''}${paused ? ' – đang tạm dừng' : ''}`;
     }
 
     // Hidden information: playing against the computer, the human only knows what they captured themselves – a hidden
@@ -422,6 +424,7 @@
     const last = current();
     endResult = last.result ? null : { imported: true };
     imported = { exact: r.exact, unknown: r.unknown };
+    paused = false;
     revealedState = null;
     pendingConfirm = null;
     selected = -1;
@@ -449,6 +452,7 @@
   function endGame(result) {
     if (gameResult()) return;
     endResult = result;
+    paused = false;
     pendingConfirm = null;
     selected = -1;
     clock.stop();
@@ -543,7 +547,7 @@
   }
 
   // ---------- Interaction ----------
-  const humanCanMove = () => !botThinking && !clock.paused && !pendingConfirm && !isBot(current().turn);
+  const humanCanMove = () => !botThinking && !paused && !pendingConfirm && !isBot(current().turn);
 
   function onSquare(i) {
     const s = current();
@@ -593,7 +597,7 @@
     const s = current();
     const side = s.turn;
     if (!isBot(side) || gameResult() || botThinking || pendingConfirm) return;
-    while (clock.paused) await sleep(200);
+    while (paused) await sleep(200);
     if (current() !== s || !isBot(side) || botThinking) return;
     const my = ++thinkId;
     botThinking = true;
@@ -606,7 +610,7 @@
       const { move, info } = await bot.chooseMove(J.viewFor(s, side), J, botContext(side));
       const elapsed = performance.now() - t0;
       await sleep(Math.max(0, MIN_BOT_DELAY_MS - elapsed));
-      while (clock.paused && my === thinkId) await sleep(200);
+      while (paused && my === thinkId) await sleep(200);
       if (my !== thinkId) return;   // cancelled meanwhile (new game, player change…)
       botThinking = false;
       if (current() !== s || gameResult() || !isBot(side)) { render(); return; }
@@ -642,6 +646,7 @@
     botInfos = [null];
     clockSnaps = [clock.snapshot()];
     endResult = null;
+    paused = false;
     revealedState = null;
     reviewIdx = null;
     stopAuto();
@@ -654,7 +659,9 @@
   }
 
   function togglePause() {
-    if (clock.paused) clock.resume(); else clock.pause();
+    if (!paused && gameResult()) return;
+    paused = !paused;
+    if (paused) clock.pause(); else clock.resume();
     selected = -1;
     render();
   }

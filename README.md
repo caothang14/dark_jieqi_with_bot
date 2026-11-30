@@ -359,6 +359,12 @@ Exemptions (rules 2–4): taking a revealed R/C/H, the mover attacked and undefe
 
 Arena vs `search-v9` (0.5 s/move): as first specified, rule 2 also lifted root reveal pruning (`behindNoRootPrune=true`) → **1 win in 12 games** (the root then holds ~60 moves: far too shallow) – now off. With pruning kept, 76 games (`--seed 1001` + `--seed 1101`, 38 each): **53.3% (+38 =5 −33, ≈ +23 Elo, LOS ≈ 72%)** – the two seed sets disagree (43.4% / 63.2%), so not significant. Rule 6 alone (`search-v9:palaceGuardBonus=1`, 50 games, `--seed 1201`): 52.0% (+25 =2 −23, neutral).
 
+### Step 20 – reveal first while many pieces are hidden (2026-11-30)
+
+While more than 20 hidden pieces are on the board, moving an already revealed piece (without capturing, checking or
+escaping) costs 0.4: the bot reveals new pieces first. Arena: 61% over 80 games against the previous version
+(`search-v19`).
+
 ### Step 19 – keeping hidden pieces (2026-11-30)
 
 - A hidden piece on a Rook square still moves like a Rook (and on a Cannon square like a Cannon): it is worth more
