@@ -339,7 +339,15 @@ JieqiBots.module(function (root) {
       // repeated position: the true score is the ruling, not stand-pat → cannot be used as a bound
       if (p.repetition && qply === 0 && repetitionScore(state, 0) !== null) return -INF;
       if (qply < p.qCheckPly && J.isInCheck(state)) return -INF;
-      return E.evaluate(state, J, state.turn, w);
+      return E.evaluate(state, J, state.turn, w) + keepTerm(state);
+    }
+
+    /** Step 19 (hiddenKeepBonus): + per hidden piece of the bot's own side (root side only), not in the endgame. */
+    function keepTerm(state) {
+      if (!(p.hiddenKeepBonus > 0) || E.gamePhase(state, w) === 'endgame') return 0;
+      let n = 0;
+      for (const pc of state.board) if (pc && pc.hidden && pc.side === botSide) n++;
+      return (state.turn === botSide ? 1 : -1) * p.hiddenKeepBonus * (n - keepBase);    // relative to the root position
     }
 
     function qsearch(state, alpha, beta, ply, qply) {
@@ -355,7 +363,7 @@ JieqiBots.module(function (root) {
         if (!moves.length) return -(WIN - ply);
         best = -INF;
       } else {
-        const stand = E.evaluate(state, J, state.turn, w);
+        const stand = E.evaluate(state, J, state.turn, w) + keepTerm(state);
         if (stand >= beta || qply >= p.qDepth) return stand;
         if (stand > alpha) alpha = stand;
         best = stand;
@@ -535,6 +543,8 @@ JieqiBots.module(function (root) {
       const mover = state.board[m.from], target = state.board[m.to];
       if (!mover.hidden && mover.type === 'K') return kingLeaveMalus(state, m);
       if (!mover.hidden) {
+        const tr = tradeHiddenAdj(state, m);
+        if (tr) return tr;
         // "the enemy piece is already dead – leave it": our revealed edge Pawn on its river bank already holds the
         // enemy's hidden edge Pawn opposite (the square between them is ours). Pushing it on walks into that hidden
         // Pawn's mouth for nothing – reveal a piece instead (any phase; not when our Pawn is itself attacked)
@@ -548,13 +558,17 @@ JieqiBots.module(function (root) {
         }
         return 0;
       }
-      if (!target) return guardBonus(state, m) + horseBlockBonus(state, m) + cannonLeapMalus(state, m);
+      if (!target) return guardBonus(state, m) + horseBlockBonus(state, m) + cannonLeapMalus(state, m) + revealRoleMalus(state, m);
       if (!target.hidden && (target.type === 'R' || target.type === 'C' || target.type === 'H')) return 0;
       const threatened = isThreatened(state, m.from);
       // raid only once we have a Rook out AND the opponent's hidden pieces are worth more than ours (the swap of
       // two unknown pieces then favours us)
-      if (mover.role === 'C' && target.hidden && p.cannonRaidMalus > 0
-          && !(hasRevealedRook(state, mover.side) && poolStrength(state, J.opp(mover.side)) > poolStrength(state, mover.side))) {
+      // step 19 (cannonRaidRookRule): only onto the enemy's hidden Horse-square piece, and only with more revealed
+      // Rooks than the opponent (1 > 0, 2 > 1)
+      const raidOk = p.cannonRaidRookRule
+        ? target.role === 'H' && revealedCount(state, mover.side, 'R') > revealedCount(state, J.opp(mover.side), 'R')
+        : hasRevealedRook(state, mover.side) && poolStrength(state, J.opp(mover.side)) > poolStrength(state, mover.side);
+      if (mover.role === 'C' && target.hidden && p.cannonRaidMalus > 0 && !raidOk) {
         if (!threatened) return p.cannonRaidMalus;
         // chased (e.g. by a Horse): raiding is a way out, but if the Cannon can also step to a safe square
         // ("bình pháo vào giữa") keep part of the penalty – game report 2026-11-12, b7xb0 vs b7e7
@@ -563,6 +577,55 @@ JieqiBots.module(function (root) {
       if (threatened) return 0;
       if (mover.role === 'R' && p.hiddenRookCaptureMalus > 0) return p.hiddenRookCaptureMalus;
       return 0;
+    }
+
+    function revealedCount(state, side, type) {
+      let n = 0;
+      for (const pc of state.board) if (pc && pc.side === side && !pc.hidden && pc.type === type) n++;
+      return n;
+    }
+
+    /** Step 19: a quiet reveal of our hidden Rook / Cannon (they are worth more hidden) – unless it runs or checks. */
+    function revealRoleMalus(state, m) {
+      const role = state.board[m.from].role;
+      const mal = role === 'R' ? p.revealRookMalus : role === 'C' ? p.revealCannonMalus : 0;
+      if (!(mal > 0) || isThreatened(state, m.from) || givesCheck(state, m)) return 0;
+      return mal;
+    }
+
+    /**
+     * Step 19 (user, 2026-11-30): our revealed Horse / Cannon trades itself for an enemy hidden piece (the capture can
+     * be taken back) only while the opponent still has a hidden Rook and either that piece is a Rook with probability
+     * > tradeRookProb, or its turning out a Rook would be decisive (score ≤ −tradeDecisive after a tradeDecisiveDepth
+     * search with the opponent to move). A revealed Rook never trades for a hidden piece. Free captures, a threatened
+     * mover and checks are exempt.
+     */
+    function tradeHiddenAdj(state, m) {
+      if (!(p.tradeHiddenMalus > 0)) return 0;
+      const mover = state.board[m.from], target = state.board[m.to];
+      if (!target || !target.hidden || !(mover.type === 'H' || mover.type === 'C' || mover.type === 'R')) return 0;
+      const enemy = J.opp(mover.side);
+      if (!J.isSquareAttacked(boardAfter(state, m), m.to, enemy)) return 0;          // free capture
+      if (isThreatened(state, m.from) || givesCheck(state, m)) return 0;
+      if (mover.type === 'R') return p.tradeHiddenMalus;
+      const pool = state.pools[enemy], total = Object.values(pool).reduce((a, b) => a + b, 0);
+      if (!(pool.R > 0)) return p.tradeHiddenMalus;
+      if (pool.R / total > p.tradeRookProb) return 0;
+      return rookDecisive(state, m.to) ? 0 : p.tradeHiddenMalus;
+    }
+
+    /** The enemy hidden piece on sq turns out a Rook and the opponent moves: are we lost (≤ −tradeDecisive)? */
+    function rookDecisive(state, sq) {
+      const st = J.cloneState(state), enemy = J.opp(state.turn);
+      st.board[sq] = { ...st.board[sq], hidden: false, type: 'R' };
+      st.pools[enemy].R--;
+      st.turn = enemy; st.rep = null; st.lastMove = null; st.result = null;
+      const sub = createSearcher(J, {
+        ...ctx, history: [],
+        params: { ...p, depth: p.tradeDecisiveDepth, tradeHiddenMalus: 0, hiddenKeepBonus: 0, debug: false, randomness: 0, maxNodes: 0, predictStop: false, easyMargin: 0, minDepth: 0 },
+      }, w).think(st, Infinity);
+      const oppScore = sub.score + (sub.move && sub.move._pen ? sub.move._pen : 0);
+      return -oppScore <= -p.tradeDecisive;
     }
 
     /**
@@ -815,7 +878,7 @@ JieqiBots.module(function (root) {
      * Should iterative deepening stop after this iteration (time-based search only)? Default: when 45% of the time is
      * used. Eco params (step 15, all off by default – less CPU per move, e.g. on phones):
      *  - predictStop: predict the next iteration's cost (this one × the growth factor of the last two, clamped
-     *    [3, 20], 8 when unknown, × predictSafety) and do not start it if it would not finish within the time / node budget – instead of
+     *    [3, 20], 8 when unknown, × predictSafety – predictSafetyLate with ≤ latePieces pieces on the board) and do not start it if it would not finish within the time / node budget – instead of
      *    starting an iteration that will be cut (its partial result rarely changes the move)
      *  - maxNodes: node budget per move (also a hard cap, see checkTime) – the same work on every device
      *  - easyMargin: from depth easyMinDepth on, stop when the best move is at least this much (Pawns) better than every
@@ -831,13 +894,14 @@ JieqiBots.module(function (root) {
       }
       if (p.predictStop || p.maxNodes > 0) {
         let growth = prevIter && prevIter.nodes > 0 ? iter.nodes / prevIter.nodes : 8;
-        growth = Math.min(20, Math.max(3, growth)) * p.predictSafety;   // deeper iterations tend to grow faster
+        growth = Math.min(20, Math.max(3, growth)) * safetyNow;          // deeper iterations tend to grow faster
         if (nodeBudget > 0 && totalNodesThink() + iter.nodes * growth > nodeBudget) return true;
         if (p.predictStop) return elapsed + iter.ms * growth > timeBudget;
       }
       return elapsed > timeBudget * 0.45;                    // next iteration unlikely to finish
     }
-    let t0Think = 0, timeBudget = 0, totalNodesThink = () => nodes, nodeBudget = 0;
+    let botSide = ctx.side || 'r', keepBase = 0;
+    let t0Think = 0, timeBudget = 0, totalNodesThink = () => nodes, nodeBudget = 0, safetyNow = p.predictSafety;
 
     // ── Step 16 (user, 2026-11-18 game reports): pháo trống, tượng nhòm tâm, releasing hidden pieces, wasted moves ──
 
@@ -1011,7 +1075,12 @@ JieqiBots.module(function (root) {
     /** Iterative deepening. Returns { move, score, depth, nodes }. */
     function think(state, timeMs) {
       const t0 = ctx.now();
-      t0Think = t0; timeBudget = timeMs;
+      t0Think = t0; timeBudget = timeMs; botSide = state.turn;
+      keepBase = 0;
+      for (const pc of state.board) if (pc && pc.hidden && pc.side === botSide) keepBase++;
+      // late middlegame / endgame (few pieces): predict the next iteration less cautiously – one more ply matters
+      // most there and nodes are cheap (game 2026-11-27 #85: depth 9 fitted the budget, the ×1.5 forecast said no)
+      safetyNow = p.predictSafetyLate > 0 && state.board.filter(Boolean).length <= p.latePieces ? p.predictSafetyLate : p.predictSafety;
       deadline = p.depth > 0 ? Infinity : t0 + timeMs;
       const maxDepth = p.depth > 0 ? p.depth : p.maxDepth;
       let rootMoves = orderMoves(state, J.getLegalMoves(state));
@@ -1044,7 +1113,7 @@ JieqiBots.module(function (root) {
       const FS = Bots.lib.fastsearch, FP = Bots.lib.fastpos;
       const tree = p.fast && FS && FP && !FS.unsupportedParams(p) && !FP.unsupportedWeights(w)
         && J._zobrist && J.kingSquare(state.board, 'r') >= 0 && J.kingSquare(state.board, 'b') >= 0
-        ? FS.createFastTree(J, ctx, w, state, TIMEOUT) : null;
+        ? FS.createFastTree(J, ctx, w, state, TIMEOUT, botSide, keepBase) : null;
       // eco (step 15): hard node cap – the iteration in progress is cut like a timeout
       // the node budget is a CPU budget: endgame nodes are cheaper (fewer pieces), so the same CPU buys more of them
       nodeBudget = p.maxNodes > 0 ? Math.round(p.maxNodes * ((p.nodeScale && p.nodeScale[E.gamePhase(state, w)]) || 1)) : 0;
@@ -1124,7 +1193,7 @@ JieqiBots.module(function (root) {
       openingOrder: true, revealTopK: 4, revealTopKRoot: 8, randomness: 0, drawThreshold: -0.5,
       ttKeep: false, qRevealUnknown: false,
       fast: true,           // tree search on the fast mutable position (lib/fastsearch.js); false = engine states (reference)
-      maxNodes: 0, predictStop: false, predictSafety: 1.5, easyMargin: 0, easyMinDepth: 3, minDepth: 0, nodeScale: null,   // eco (step 15): off here, on in level-4 ("Đấu với máy")
+      maxNodes: 0, predictStop: false, predictSafety: 1.5, predictSafetyLate: 1.2, latePieces: 20, easyMargin: 0, easyMinDepth: 3, minDepth: 0, nodeScale: null,   // eco (step 15): off here, on in level-4 ("Đấu với máy")
       revealSkipRoles: '', revealTopKDeveloped: 0, developedCount: 3, pawnOrder: 'edge', keepThreatened: true, keepThreatenedMinBig: 3,
       hiddenTrapped: 0.3,   // evaluation weight (bots/lib/eval.js): penalty per own hidden piece that cannot be revealed safely
       horseReach: 0,        // evaluation weight (off: lost in the arena at 0.3); replaced by the root horseBlockBonus
@@ -1147,6 +1216,13 @@ JieqiBots.module(function (root) {
       // step 17 (user, 2026-11-20): keep the hidden piece on an Advisor square only against a real threat (doubled
       // Rooks / Rook + enemy King on the file); replaces palaceGuardBonus (rule 6 of step 12)
       advisorGuardBonus: 0.8, advisorDefendBonus: 0.4, advisorRevealMalus: 0.5,
+      // step 19 (user, 2026-11-30): keep hidden pieces, value them by what they can still do (eval terms: see eval.js)
+      hiddenRookBonus: 1.5, hiddenRookBonusEnd: 0.5, hiddenCannonBonus: 0.75, hiddenCannonBonusEnd: 0.25,
+      blockedPawnValue: 1, advisorBlocked1: 0.5, advisorBlocked2: 1.5, advisorBlocked3: 2.5,
+      // cannonRaidRookRule and hiddenKeepBonus (0.3) are implemented but off: with them the package lost in the arena
+      // (≈ 36–47% vs search-v16), without them 51.7% – see CLAUDE.md step 19; `search-v19-full` has everything on
+      revealRookMalus: 1, revealCannonMalus: 0.5, cannonRaidRookRule: false,
+      tradeHiddenMalus: 1.5, tradeRookProb: 1 / 3, tradeDecisive: 4, tradeDecisiveDepth: 2, hiddenKeepBonus: 0,
     },
     chooseMove(state, J, ctx) {
       const w = E.resolveWeights(ctx.params);
@@ -1169,7 +1245,12 @@ JieqiBots.module(function (root) {
 
   // ── Styles sharing the same algorithm ──
   // reference variants keep their old behaviour: step-12 rules off, developFirst back on (unless they override it)
-  const STEP17_OFF = { advisorGuardBonus: 0, advisorDefendBonus: 0, advisorRevealMalus: 0, palaceGuardBonus: 1, minDepth: 0, antiEmptyCannonBonus: 2.5 };
+  const STEP19_OFF = {
+    hiddenRookBonus: 0, hiddenRookBonusEnd: 0, hiddenCannonBonus: 0, hiddenCannonBonusEnd: 0, blockedPawnValue: 0,
+    advisorBlocked1: 0, advisorBlocked2: 0, advisorBlocked3: 0, revealRookMalus: 0, revealCannonMalus: 0,
+    cannonRaidRookRule: false, tradeHiddenMalus: 0, hiddenKeepBonus: 0,
+  };
+  const STEP17_OFF = { ...STEP19_OFF, advisorGuardBonus: 0, advisorDefendBonus: 0, advisorRevealMalus: 0, palaceGuardBonus: 1, minDepth: 0, antiEmptyCannonBonus: 2.5 };
   const STEP16_OFF = {
     ...STEP17_OFF,
     antiEmptyCannonBonus: 0, antiEyeBonus: 0, cannonFacingKingAway: 0, cannonFile2: 0, palaceCenterControlled: 0,
@@ -1225,12 +1306,27 @@ JieqiBots.module(function (root) {
   Bots.variant('search', {
     id: 'search-v13', name: 'Bot tìm kiếm (bước 17)', hidden: true,
     description: '[Tham chiếu] Bản trước bản sửa lỗi làm tròn ở gốc (nước bị phạt fail-low có thể vượt nước tốt nhất).',
-    params: { rootEps: 0, hangPrune: false },
+    params: { ...STEP19_OFF, rootEps: 0, hangPrune: false, predictSafetyLate: 0 },
   });
   Bots.variant('search', {
     id: 'search-v14', name: 'Bot tìm kiếm (trước bỏ nước nộp quân)', hidden: true,
     description: '[Tham chiếu] Bản trước khi bỏ các nước tự nộp quân trong cây tìm kiếm (hangPrune) – giữ lại để đo tiến bộ.',
-    params: { hangPrune: false },
+    params: { ...STEP19_OFF, hangPrune: false, predictSafetyLate: 0 },
+  });
+  Bots.variant('search', {
+    id: 'search-v15', name: 'Bot tìm kiếm (trước dự đoán cuối ván)', hidden: true,
+    description: '[Tham chiếu] Bản trước khi giảm hệ số an toàn dự đoán ở cuối ván (predictSafetyLate) – giữ lại để đo tiến bộ.',
+    params: { ...STEP19_OFF, predictSafetyLate: 0 },
+  });
+  Bots.variant('search', {
+    id: 'search-v19-full', name: 'Bot tìm kiếm (bước 19 đủ luật)', hidden: true,
+    description: 'Bước 19 với cả luật vật pháo chỉ khi hơn Xe và thưởng giữ quân úp 0,3 (yếu hơn trong arena).',
+    params: { cannonRaidRookRule: true, hiddenKeepBonus: 0.3 },
+  });
+  Bots.variant('search', {
+    id: 'search-v16', name: 'Bot tìm kiếm (bước 18)', hidden: true,
+    description: 'Bản trước bước 19 (giữ quân úp, Xe/Pháo úp có giá trị riêng, quân úp bị đè/chắn, hạn chế đổi quân lấy quân úp).',
+    params: { ...STEP19_OFF },
   });
   Bots.variant('search', {
     id: 'search-fast', name: 'Bot tìm kiếm (nhanh)',
@@ -1253,5 +1349,5 @@ JieqiBots.module(function (root) {
   // nodeScale (2026-11-23): the node budget per phase, so that the CPU time per move is the same in every phase –
   // measured ≈ 470 nodes/ms in the opening / middlegame, ≈ 625 in the endgame (fewer pieces) → endgame × 1.4
   const ECO_PARAMS = { maxNodes: 1200000, predictStop: true, easyMargin: 3, minDepth: 3, nodeScale: { opening: 1, middlegame: 1, endgame: 1.4 } };
-  Bots.lib.search = { createSearcher, outcomes, hashState, ECO_PARAMS, hangingMove };
+  Bots.lib.search = { createSearcher, outcomes, hashState, ECO_PARAMS, hangingMove, STEP19_OFF };
 });

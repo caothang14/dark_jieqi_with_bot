@@ -684,7 +684,7 @@
   // ---------- Game mode: play vs computer / two players / custom ----------
   const SETTINGS_KEY = 'cotuong-up.settings';
   // firstMove: 'normal' | 'back' ("đi tiên nước dưới": the first move of the game may not open a hidden Pawn)
-  const settings = { mode: 'computer', humanSide: 'r', firstMove: 'normal' };
+  const settings = { mode: 'computer', humanSide: 'r', firstMove: 'normal', computerBot: 'level-4' };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}); } catch (e) { /* no storage */ }
   const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* ignore */ } };
   function newState() { return J.createGame({ rules: { firstMoveBack: settings.firstMove === 'back' } }); }
@@ -695,9 +695,19 @@
     if (history.length <= 1 && !gameResult()) { cancelBot(); history = [newState()]; render(); maybeBotMove(); }   // nothing played yet
     else $('firstNote').hidden = false;
   });
-  // "Đấu với máy" always plays level-4 (= search with a CPU budget per move, step 15; other bots: "Tuỳ chỉnh" tab)
-  const COMPUTER_BOT = Bots.get('level-4') ? 'level-4' : 'search';
-  if (!['computer', 'two', 'custom'].includes(settings.mode) || (settings.mode === 'computer' && !Bots.get(COMPUTER_BOT))) settings.mode = 'two';
+  // "Đấu với máy": pick one of these bots (all with the step-15 CPU budget; other bots: "Tuỳ chỉnh" tab)
+  const COMPUTER_BOTS = ['level-4-v16', 'level-4', 'level-4-full'].filter((id) => Bots.get(id));
+  if (!COMPUTER_BOTS.length) COMPUTER_BOTS.push('search');
+  if (!COMPUTER_BOTS.includes(settings.computerBot)) settings.computerBot = COMPUTER_BOTS.includes('level-4') ? 'level-4' : COMPUTER_BOTS[0];
+  const computerBot = () => settings.computerBot;
+  for (const id of COMPUTER_BOTS) {
+    const o = document.createElement('option');
+    o.value = id;
+    o.textContent = Bots.get(id).name;
+    $('computerBot').appendChild(o);
+  }
+  $('computerBot').value = settings.computerBot;
+  if (!['computer', 'two', 'custom'].includes(settings.mode) || (settings.mode === 'computer' && !Bots.get(computerBot()))) settings.mode = 'two';
   $('humanSide').value = settings.humanSide;
   let gameHumanSide = null;   // the human's side in the current vs-computer game ('random' resolved per game)
 
@@ -706,7 +716,7 @@
   /** Player selects that the chosen mode asks for (custom: whatever is selected). */
   function wantedPlayers(humanSide) {
     if (settings.mode === 'two') return { r: 'human', b: 'human' };
-    if (settings.mode === 'computer') return humanSide === 'r' ? { r: 'human', b: COMPUTER_BOT } : { r: COMPUTER_BOT, b: 'human' };
+    if (settings.mode === 'computer') return humanSide === 'r' ? { r: 'human', b: computerBot() } : { r: computerBot(), b: 'human' };
     return { r: $('playerR').value, b: $('playerB').value };
   }
 
@@ -718,7 +728,7 @@
     for (const b of document.querySelectorAll('.tab')) b.classList.toggle('active', b.dataset.mode === settings.mode);
     $('modeComputer').hidden = settings.mode !== 'computer';
     $('modeCustom').hidden = settings.mode !== 'custom';
-    const bot = Bots.get(COMPUTER_BOT);
+    const bot = Bots.get(computerBot());
     $('levelDesc').textContent = bot ? bot.description : '';
     if (settings.mode === 'custom') { $('modeNote').hidden = true; return; }
 
@@ -729,7 +739,9 @@
     const want = wantedPlayers(side);
     const cur = { r: $('playerR').value, b: $('playerB').value };
     // same seats can be (re)applied mid-game; "random" keeps the current side until "Ván mới"
-    const sameSeats = ['r', 'b'].every((s) => (want[s] === 'human') === (cur[s] === 'human'));
+    // (a different computer bot mid-game waits for "Ván mới" too)
+    const sameSeats = ['r', 'b'].every((s) => (want[s] === 'human') === (cur[s] === 'human')
+      && (settings.mode !== 'computer' || want[s] === 'human' || cur[s] === 'human' || want[s] === cur[s] || !COMPUTER_BOTS.includes(cur[s])));
     if (now || sameSeats) {
       if (want.r !== cur.r || want.b !== cur.b) {
         cancelBot();
@@ -755,6 +767,7 @@
     });
   }
   $('humanSide').addEventListener('change', () => { settings.humanSide = $('humanSide').value; onModeChange(); });
+  $('computerBot').addEventListener('change', () => { settings.computerBot = $('computerBot').value; onModeChange(); });
 
   function onPlayersChange() {
     const descs = ['r', 'b'].filter(isBot).map((side) => `${SIDE_VI[side]}: ${player(side).def.description}`);

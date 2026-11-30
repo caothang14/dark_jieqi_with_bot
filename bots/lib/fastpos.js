@@ -107,9 +107,12 @@ JieqiBots.module(function (root) {
       kingSafety: !!(w.horseCheckThreat || w.cannonFacingKing || w.cannonEmptyFile || w.centralCannon || w.bottomCannon
         || w.cannonFacingKingAway || w.cannonFile2 || w.palaceCenterControlled),
       cannonFile: !!(w.cannonFacingKingAway || w.cannonFile2 || w.palaceCenterControlled),
+      hiddenAdj: !!(w.hiddenRookBonus || w.hiddenRookBonusEnd || w.hiddenCannonBonus || w.hiddenCannonBonusEnd
+        || w.blockedPawnValue > 0 || w.advisorBlocked1 > 0),
     };
   }
   /** Evaluation terms the fast position does not implement (the search then uses the engine states). */
+  const CLEAR_BUF = new Int16Array(64);
   const unsupportedWeights = (w) => !!(w.horseReach || w.bottomCannon || w.development);
 
   class Position {
@@ -717,6 +720,7 @@ JieqiBots.module(function (root) {
           if (!HS_DONE[s]) { this.hiddenStats(s, phase, hs); HS_DONE[s] = 1; }
           const pp = hs[s * 2 + 1];
           v = hs[s * 2] + (pp ? pp * pv[s * 90 + i] : 0);
+          if (fw.hiddenAdj) v = this.hiddenAdjusted(i, s, kind, v, phase);
         } else {
           if (kind === K) { if (s === 0) kR = i; else kB = i; continue; }
           if (kind === H) { if (s === 0) HORSES_R[nhR++] = i; else HORSES_B[nhB++] = i; }
@@ -764,6 +768,48 @@ JieqiBots.module(function (root) {
         score += s;
       }
       return score;
+    }
+
+    /** eval.js hiddenAdjusted (step 19) for the hidden piece of side s / role kind on square i, expected value tb. */
+    hiddenAdjusted(i, s, kind, tb, phase) {
+      const w = this.fw.w, end = phase === 2, b = this.b;
+      if (kind === R) return tb + (end ? w.hiddenRookBonusEnd : w.hiddenRookBonus);
+      if (kind === C) return tb + (end ? w.hiddenCannonBonusEnd : w.hiddenCannonBonus);
+      if (kind === P) {
+        if (!(w.blockedPawnValue > 0)) return tb;
+        const f = i + (s === 0 ? -9 : 9);
+        return !b[f] && this.pawnAttacks(f, s ^ 1) ? w.blockedPawnValue : tb;
+      }
+      if (kind === A) {
+        if (!(w.advisorBlocked1 > 0)) return tb;
+        const c = 4 + (s === 0 ? 8 : 1) * 9, q = b[c];
+        if (!q || (q >> 4) !== s) return tb;
+        const k = this.clearMoves(c, s);
+        return Math.max(w.advisorBlockedFloor, tb - (k === 1 ? w.advisorBlocked1 : k === 2 ? w.advisorBlocked2 : w.advisorBlocked3));
+      }
+      return tb;
+    }
+
+    pawnAttacks(sq, by) {
+      const b = this.b, x = SX[sq], y = SY[sq], fwd = by === 0 ? -1 : 1, code = (by << 4) | P, yb = y - fwd;
+      if (yb >= 0 && yb <= 9 && b[yb * 9 + x] === code) return true;
+      const crossedHere = by === 0 ? y <= 4 : y >= 5;
+      return crossedHere && ((x > 0 && b[sq - 1] === code) || (x < 8 && b[sq + 1] === code));
+    }
+
+    clearMoves(c, s) {
+      const b = this.b;
+      if (this.gen(c, CLEAR_BUF, 0) > 0) return 1;
+      const x = SX[c], y = SY[c];
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if ((!dx && !dy) || nx < 0 || nx > 8 || ny < 0 || ny > 9) continue;
+          const t = ny * 9 + nx, q = b[t];
+          if (q && (q >> 4) === s && !(q & HID) && (q & 7) !== K && this.gen(t, CLEAR_BUF, 0) > 0) return 2;
+        }
+      }
+      return 3;
     }
 
     horseHits(from, to) {

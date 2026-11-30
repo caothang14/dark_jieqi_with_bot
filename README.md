@@ -16,7 +16,7 @@ npm test
 
 The tabs at the top of the panel:
 
-- **Đấu với máy** (play vs computer): pick your side ("Bạn cầm": Red, Black or random); the computer is always the strongest bot (`level-4` = `search`, ~4 s/move in the opening, ~3 s later). When you play Black the board is rotated so your pieces are at the bottom. Changing side applies at the next "Ván mới" (New game), or immediately if no move has been played yet. The choice is remembered in the browser. (A difficulty selector existed in step 5 and was removed in step 11; the levels are still available in the "Tuỳ chỉnh" tab.)
+- **Đấu với máy** (play vs computer): pick your side ("Bạn cầm": Red, Black or random) and the bot ("Máy", 2026-11-30): **Bot tham ăn** (`level-4-v16`, before step 19), **Bot Cải tiến 1** (`level-4`, default, step 19 without the keep bonus / raid rule) or **Bot Cải tiến 2** (`level-4-full`, step 19 with everything on). All three use the battery-saving CPU budget per move. A different bot chosen mid-game applies at "Ván mới". When you play Black the board is rotated so your pieces are at the bottom. Changing side applies at the next "Ván mới" (New game), or immediately if no move has been played yet. The choice is remembered in the browser. (A difficulty selector existed in step 5 and was removed in step 11; the levels are still available in the "Tuỳ chỉnh" tab.)
 - **Hai người** (two players): two humans on the same screen.
 - **Tuỳ chỉnh** (custom): choose a Human or any bot for each side (e.g. bot vs bot).
 
@@ -358,6 +358,25 @@ User's experience (2026-11-13), after a game where the bot's Rook went raiding a
 Exemptions (rules 2–4): taking a revealed R/C/H, the mover attacked and undefended, the move gives check, in check. `developFirstMalus/QuietMalus` (the narrow case "nothing out vs an enemy Rook") are now 0 in `search` – covered by rule 2. Rule 5 (no third consecutive move with the same piece) was postponed. Previous version kept as the hidden bot `search-v9`.
 
 Arena vs `search-v9` (0.5 s/move): as first specified, rule 2 also lifted root reveal pruning (`behindNoRootPrune=true`) → **1 win in 12 games** (the root then holds ~60 moves: far too shallow) – now off. With pruning kept, 76 games (`--seed 1001` + `--seed 1101`, 38 each): **53.3% (+38 =5 −33, ≈ +23 Elo, LOS ≈ 72%)** – the two seed sets disagree (43.4% / 63.2%), so not significant. Rule 6 alone (`search-v9:palaceGuardBonus=1`, 50 games, `--seed 1201`): 52.0% (+25 =2 −23, neutral).
+
+### Step 19 – keeping hidden pieces (2026-11-30)
+
+- A hidden piece on a Rook square still moves like a Rook (and on a Cannon square like a Cannon): it is worth more
+  while hidden (+1.5 / +0.75, less in the endgame), and the bot reveals them only when it has to (−1 / −0.5).
+- Hidden pieces that cannot be revealed safely are worth less: a hidden Pawn held by a revealed enemy Pawn counts 1; a
+  hidden Advisor whose palace centre is blocked by its own piece loses 0.5 / 1.5 / 2.5 depending on how many moves it
+  takes to clear the way.
+- The bot avoids trading its revealed pieces for hidden ones: a revealed Horse/Cannon only trades itself for an enemy
+  hidden piece if that piece is likely a Rook (> 1/3) or would win the game as a Rook; a revealed Rook never does.
+- Implemented but switched off (the arena showed the bot weaker with them): +0.3 for each hidden piece the bot keeps,
+  and "a hidden Cannon only raids the enemy's hidden Horse square with more Rooks out" (hidden bot `search-v19-full`).
+- Previous versions: hidden bots `search-v16` and `level-4-v16` (the "Đấu với máy" bot before this step).
+
+### Thinking one ply deeper near the end (2026-11-27)
+
+The battery-saving bot does not start a deeper search it expects not to finish. With 20 pieces or fewer on the board
+it now forecasts less cautiously (safety factor 1.2 instead of 1.5): late in the game one more ply often decides, and
+the positions are cheaper to search. The maximum work per move is unchanged. Previous version: hidden bot `search-v15`.
 
 ### Skipping moves that give material away (2026-11-25)
 

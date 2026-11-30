@@ -30,7 +30,7 @@ JieqiBots.module(function (root) {
    * J: engine, ctx: bot ctx (params, now), w: evaluation weights, state: root engine state, TIMEOUT: the object thrown
    * when the deadline passes (the root catches it).
    */
-  function createFastTree(J, ctx, w, state, TIMEOUT) {
+  function createFastTree(J, ctx, w, state, TIMEOUT, botSide = state.turn, keepBase = 0) {
     const FP = Bots.lib.fastpos;
     const p = ctx.params;
     const WIN = w.win;
@@ -202,7 +202,17 @@ JieqiBots.module(function (root) {
       if (pos.quiet >= limit) return -INF;
       if (p.repetition && qply === 0 && repetitionScore(0) !== null) return -INF;
       if (qply < p.qCheckPly && pos.inCheck()) return -INF;
-      return pos.evaluate(pos.turn);
+      return pos.evaluate(pos.turn) + keepTerm();
+    }
+
+    /** search.js keepTerm (hiddenKeepBonus): + per hidden piece of the root side, not in the endgame. */
+    const BOT = botSide === 'r' ? 0 : 1;
+    function keepTerm() {
+      if (!(p.hiddenKeepBonus > 0) || pos.phase() === 2) return 0;
+      const b = pos.b;
+      let n = 0;
+      for (let i = 0; i < 90; i++) { const c = b[i]; if (c && (c & HID) && (c >> 4) === BOT) n++; }
+      return (pos.turn === BOT ? 1 : -1) * p.hiddenKeepBonus * (n - keepBase);
     }
 
     function qsearch(alpha, beta, ply, qply) {
@@ -218,7 +228,7 @@ JieqiBots.module(function (root) {
         if (!n) return -(WIN - ply);
         best = -INF;
       } else {
-        const stand = pos.evaluate(pos.turn);
+        const stand = pos.evaluate(pos.turn) + keepTerm();
         if (stand >= beta || qply >= p.qDepth) return stand;
         if (stand > alpha) alpha = stand;
         best = stand;

@@ -21,11 +21,24 @@ JieqiBots.module(function (root) {
       params: { depth: 2, randomness: 0.4 } },
     { level: 3, levelName: 'Khó', description: 'Tìm kiếm đầy đủ, nghĩ tối đa 0,5 giây mỗi nước.',
       params: { maxTimeMs: 500, phaseTime: { opening: 1, middlegame: 1, endgame: 1 } } },
-    { level: 4, levelName: 'Rất khó', description: 'Bot mạnh nhất hiện tại: tìm kiếm đầy đủ, có giới hạn khối lượng tính mỗi nước để máy đỡ nóng (đi ngay nước hiển nhiên, bỏ các vòng tính không kịp xong).',
+    { level: 4, levelName: 'Rất khó', description: 'Bot mặc định (bước 19): Xe/Pháo úp được quý hơn, quân úp bị đè/chắn bị chấm thấp, hạn chế đổi Mã/Pháo/Xe ngửa lấy quân úp. Có giới hạn khối lượng tính mỗi nước để máy đỡ nóng.',
       params: { ...Bots.lib.search.ECO_PARAMS } },
   ];
 
+  // level-4 = "Bot Cải tiến 1", the default bot of "Đấu với máy"
+  const NAMES = { 4: 'Bot Cải tiến 1' };
   for (const l of LEVELS) {
-    Bots.variant('search', { id: `level-${l.level}`, name: `Máy (${l.levelName})`, ...l });
+    Bots.variant('search', { id: `level-${l.level}`, name: NAMES[l.level] || `Máy (${l.levelName})`, ...l });
   }
+  // The other bots of "Đấu với máy" (user, 2026-11-30): same CPU budget as level-4, different rule sets
+  Bots.variant('search', {
+    id: 'level-4-v16', name: 'Bot tham ăn',
+    description: 'Bản trước bước 19: chấm quân úp theo giá trị trung bình nên hay đổi quân úp, ham ăn quân úp của đối thủ.',
+    params: { ...Bots.lib.search.ECO_PARAMS, ...Bots.lib.search.STEP19_OFF },
+  });
+  Bots.variant('search', {
+    id: 'level-4-full', name: 'Bot Cải tiến 2',
+    description: 'Như Bot Cải tiến 1, thêm thưởng giữ quân úp và chỉ vật pháo úp sang mã úp khi đã ra nhiều Xe hơn – giữ quân úp kỹ hơn.',
+    params: { ...Bots.lib.search.ECO_PARAMS, cannonRaidRookRule: true, hiddenKeepBonus: 0.3 },
+  });
 });

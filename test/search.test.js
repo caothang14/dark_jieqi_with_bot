@@ -49,9 +49,10 @@ test('level-4 (step 15 CPU budget) stays within its node budget and does not sta
   await bots.resolve('level-4').chooseMove(J.cloneState(s), J, c);
   const r = await bots.resolve('level-4').chooseMove(J.cloneState(s), J, c);
   assert.ok(r.info.nodes <= eco.maxNodes + 128, `nodes ${r.info.nodes}`);
-  // opening: depth 3 costs ~0.12M nodes, depth 4 ~1.9M > budget → stops after depth 3 instead of cutting depth 4
+  // opening: depth 3 costs ~0.12M nodes (~0.23M since step 19), depth 4 ~2M > budget → stops after depth 3 instead of
+  // cutting depth 4
   assert.strictEqual(r.info.depth, 3);
-  assert.ok(r.info.nodes < 200000, `nodes ${r.info.nodes}`);
+  assert.ok(r.info.nodes < 300000, `nodes ${r.info.nodes}`);
 });
 
 test('level-4 plays an obvious move at once (easyMargin)', async () => {
@@ -402,20 +403,20 @@ test('step 16 rule 1: with an enemy Cannon on the King file and the file thin, t
   const { s, history } = replayLog(GAME_2018, 25);
   const old = await think('search-v11:depth=4', s);
   assert.strictEqual(name(old.move), 'e6→e5', 'the old bot opens the file');
-  const r = await bots.resolve('search:depth=4').chooseMove(J.cloneState(s), J, { ...ctx(s.turn), history });
+  const r = await bots.resolve('search-v16:depth=4').chooseMove(J.cloneState(s), J, { ...ctx(s.turn), history });
   assert.ok(['f9→e8', 'd9→e8'].includes(name(r.move)), `played ${name(r.move)}`);
 });
 
 test('step 16 rule 2 + LMR fix: against an eyeing Elephant (g6 → e8 through f7) the eye is blocked', async () => {
   // move 30: the bot played b7b4 (it missed Xe f2→f8 because LMR reduced that quiet move); h7→f7 blocks the eye
   const { s, history } = replayLog(GAME_2018, 29);
-  const { find } = await rootOf('search:depth=2', s, history);
+  const { find } = await rootOf('search-v16:depth=2', s, history);
   const f7 = find('h7→f7');
   assert.ok(f7 && f7.pen <= -0.6, `h7→f7 is kept at the root with the bonus (${f7 && f7.pen})`);
   const { find: findOld } = await rootOf('search-v11:depth=2', s, history);
   assert.ok(!findOld('h7→f7'), 'the old bot pruned it at the root');
   // with the LMR exemption the full-window score of b7b4 at depth 4 sees the mate threat
-  const r = await bots.resolve('search:depth=4').chooseMove(J.cloneState(s), J, { ...ctx(s.turn), history });
+  const r = await bots.resolve('search-v16:depth=4').chooseMove(J.cloneState(s), J, { ...ctx(s.turn), history });
   assert.notStrictEqual(name(r.move), 'b7→b4');
 });
 
@@ -515,8 +516,8 @@ test('root ties: a penalised move that only failed low does not overtake the bes
   // (alpha + pen) - pen came out 1 ulp above alpha → Mã e6→g7 replaced Xe g3→f3 and the Rook was lost
   const { s, history } = replayLog(GAME_1123, 55);
   const play = (spec) => bots.resolve(spec).chooseMove(J.viewFor(s, s.turn), J, { ...ctx(s.turn), history });
-  const old = await play('level-4:depth=8,rootEps=0,hangPrune=false');
-  const r = await play('level-4:depth=8,hangPrune=false');
+  const old = await play('level-4-v16:depth=8,rootEps=0,hangPrune=false');
+  const r = await play('level-4-v16:depth=8,hangPrune=false');
   assert.strictEqual(name(old.move), 'e6→g7', 'the old root loop picks the fail-low move');
   assert.ok(name(r.move).startsWith('g3→'), `the Rook is saved (played ${name(r.move)})`);
 });
@@ -537,4 +538,55 @@ test('hangPrune: a quiet move that gives the piece away is recognised (hidden Pa
   assert.strictEqual(S.hangingMove(J, s, mv('b1', 'h1')), true, 'Rook onto h1: the hidden h7 Cannon hits it over h2, nothing defends');
   assert.strictEqual(S.hangingMove(J, s, mv('b1', 'd1')), false);
   assert.strictEqual(S.hangingMove(J, s, mv('g3', 'g4')), false);
+});
+
+// game 2026-11-27 (seed 46016344), moves 1–84: the bot (Red) played #85 Tốt i5→h5 at depth 8 – the h-file opened and the
+// Horse h1 got trapped; depth 9 (within the node budget) plays Pháo d1→d3
+const GAME_1127 = 'Đỏ: [úp Mã]→Mã b0→c2 Đen: [úp Tốt]→Xe i6→i5 Đỏ: [úp Tốt]→Mã g3→g4 Đen: Xe i5→g5 Đỏ: Mã g4→f2 Đen: [úp Tốt]→Pháo c6→c5 Đỏ: [úp Tốt]→Tốt a3→a4 Đen: [úp Tốt]→Tượng e6→e5 Đỏ: [úp Tốt]→Pháo c3→c4 Đen: [úp Tượng]→Tốt c9→e7 Đỏ: Mã f2→e4 Đen: Xe g5→g0 ăn Tượng (úp) Đỏ: Mã e4→c5 ăn Pháo Đen: [úp Tốt]→Tốt g6→g5 Đỏ: Mã c5→b7 ăn Mã (úp) Đen: [úp Pháo]→Tốt h7→b7 ăn Mã Đỏ: Pháo c4→c9 Đen: [úp Sĩ]→Sĩ d9→e8 Đỏ: Mã c2→e1 Đen: Xe g0→g4 Đỏ: Pháo c9→a9 ăn Sĩ (úp) Đen: [úp Mã]→Tượng b9→c7 Đỏ: Pháo a9→b9 Đen: [úp Mã]→Mã h9→g7 Đỏ: [úp Tượng]→Tốt c0→e2 Đen: Tượng e5→c3 Đỏ: Pháo b9→f9 ăn Tốt (úp) Đen: Tướng e9→f9 ăn Pháo Đỏ: [úp Pháo]→Sĩ h2→h7 Đen: Mã g7→f5 Đỏ: [úp Pháo]→Pháo b2→d2 Đen: Xe g4→d4 Đỏ: Pháo d2→a2 Đen: Tốt g5→g4 Đỏ: Sĩ h7→g8 Đen: Tướng f9→e9 Đỏ: Pháo a2→a6 ăn Xe (úp) Đen: Mã f5→h4 Đỏ: Mã e1→g0 Đen: Tốt g4→f4 Đỏ: [úp Tốt]→Xe i3→i4 Đen: [úp Xe]→Pháo i9→i4 ăn Xe Đỏ: [úp Xe]→Tốt i0→i4 ăn Pháo Đen: Mã h4→f3 Đỏ: Mã g0→f2 Đen: Tốt f4→g4 Đỏ: Pháo a6→i6 Đen: Tốt g4→g3 Đỏ: Pháo i6→i9 Đen: [úp Tượng]→Tốt g9→i7 Đỏ: Sĩ g8→h9 Đen: Sĩ e8→f9 Đỏ: Sĩ h9→i8 Đen: Tướng e9→e8 Đỏ: Tốt i4→i5 Đen: Tốt g3→g2 Đỏ: [úp Mã]→Sĩ h0→g2 ăn Tốt Đen: Mã f3→h4 Đỏ: [úp Tốt]→Tốt e3→e4 Đen: Mã h4→g2 ăn Sĩ Đỏ: Mã f2→g4 Đen: Tướng e8→d8 Đỏ: [úp Sĩ]→Tốt f0→e1 Đen: Xe d4→e4 ăn Tốt Đỏ: Mã g4→e3 Đen: Xe e4→h4 Đỏ: Mã e3→g2 ăn Mã Đen: Xe h4→g4 Đỏ: Mã g2→f0 Đen: Xe g4→g0 Đỏ: Pháo i9→i7 ăn Tốt Đen: Tướng d8→e8 Đỏ: Pháo i7→f7 Đen: Sĩ f9→g8 Đỏ: Pháo f7→f3 Đen: Xe g0→g3 Đỏ: Pháo f3→f4 Đen: Xe g3→f3 Đỏ: Pháo f4→d4 Đen: Tướng e8→f8 Đỏ: Mã f0→h1 Đen: Xe f3→f1 Đỏ: Pháo d4→d1 Đen: Xe f1→f5 Seed: 46016344';
+test('predictSafetyLate: with few pieces the battery-saving bot starts the depth it can still afford (game 2026-11-27 #85)', async () => {
+  const r = require('../gamelog').replay(GAME_1127);
+  assert.ok(r.exact);
+  const s = r.states[84];
+  const history = r.states.slice(1).map((x) => ({ from: x.lastMove.from, to: x.lastMove.to }));
+  // maxTimeMs: only the node budget forecast decides (no wall-clock dependence)
+  const play = (spec) => bots.resolve(spec).chooseMove(J.viewFor(s, 'r'), J, { ...ctx('r'), history, timeBudgetMs: 60000 });
+  const old = await play('level-4-v16:maxTimeMs=60000,predictSafetyLate=0');
+  const now = await play('level-4-v16:maxTimeMs=60000');
+  assert.strictEqual(name(old.move), 'i5→h5');
+  assert.strictEqual(old.info.depth, 8);
+  assert.strictEqual(name(now.move), 'd1→d3');
+  assert.ok(now.info.depth >= 9 && now.info.nodes <= 1200000, `depth ${now.info.depth}, ${now.info.nodes} nodes`);
+});
+
+// ── step 19 (user, 2026-11-30): hidden pieces ──
+test('step 19 eval: hidden Rook/Cannon bonus, hidden Pawn held by a revealed Pawn = 1, hidden Advisor behind its own piece', () => {
+  const E = bots.lib.eval, W = E.resolveWeights(bots.get('search').params);
+  const sq = (n) => J.idx('abcdefghi'.indexOf(n[0]), 9 - Number(n[1]));
+  let s = J.createGame({ seed: 3 });
+  s = J.makeMove(s, { from: sq('a3'), to: sq('a4') }, { revealAs: 'P' });     // Red Pawn on a4 holds the hidden a6
+  const v = (n) => E.pieceValue(s, J, sq(n), W);
+  close(v('a6'), 1);
+  close(v('a9') - v('c6'), 1.5);                                             // hidden Rook square (c6: plain expected value)
+  close(v('b7') - v('c6'), 0.75);                                            // hidden Cannon square
+  s = J.makeMove(s, { from: sq('e9'), to: sq('e8') });                       // Black King on e8: blocks d9 / f9
+  close(v('d9'), v('g6') - 0.5);                                             // the King can step away: 1 move → −0.5
+});
+
+test('step 19 root rules: revealed Horse/Rook trading for a defended hidden piece, revealing the hidden Rook', async () => {
+  const pos = (pool, defended = true, mover = 'H') => {
+    const s = board([[3, 9, 'r', 'K'], [4, 0, 'b', 'K'], ...(defended ? [[2, 1, 'b', 'R']] : []),
+      mover === 'H' ? [1, 5, 'r', 'H'] : [2, 5, 'r', 'R']]);
+    s.board[J.idx(2, 3)] = { side: 'b', hidden: true, role: 'P', type: null };   // hidden piece on c6
+    s.pools = { r: {}, b: pool };
+    return s;
+  };
+  const pen = async (s, mv) => (await rootOf('search:depth=1,revealTopKRoot=0', s, [])).find(mv).pen
+    - (await rootOf('search-v16:depth=1,revealTopKRoot=0', s, [])).find(mv).pen;
+  close(await pen(pos({ P: 3, E: 1 }), 'b4→c6'), 1.5);                      // no hidden Rook left: no trade
+  close(await pen(pos({ P: 2, R: 2 }), 'b4→c6'), 0);                         // P(Rook) = 1/2 > 1/3: trade allowed
+  close(await pen(pos({ P: 3, E: 1 }, false), 'b4→c6'), 0);                 // free capture
+  close(await pen(pos({ P: 2, R: 2 }, true, 'R'), 'c4→c6'), 1.5);           // a revealed Rook never trades
+  const st = J.createGame({ seed: 3 });
+  close(await pen(st, 'a0→a1'), 1);                                          // quiet reveal of the hidden Rook
+  close(await pen(st, 'b2→b1'), 0.5);                                        // … of the hidden Cannon
 });

@@ -49,6 +49,17 @@ JieqiBots.module(function (root) {
     cannonFile2: 0,           // enemy revealed Cannon on our King's file with exactly 2 pieces between ("pháo đầu xa")
     palaceCenterControlled: 0,// enemy revealed Cannon on our King's file (<= 2 pieces between) while the square in front
                               // of our King is empty and attacked by the enemy (the usual A/E defence is blocked)
+    // step 19 (user, 2026-11-30): hidden pieces by what they can still do (0 = off)
+    hiddenRookBonus: 0,       // hidden piece on a Rook square still moves like a Rook ("xe úp"): + this (opening/middlegame)
+    hiddenRookBonusEnd: 0,    //   … in the endgame
+    hiddenCannonBonus: 0,     // hidden piece on a Cannon square ("pháo úp")
+    hiddenCannonBonusEnd: 0,
+    blockedPawnValue: 0,      // hidden Pawn-square piece whose only move (one step forward) walks into a revealed enemy
+                              // Pawn ("tốt bị đè"): worth this instead of its expected value
+    advisorBlocked1: 0,       // hidden Advisor-square piece whose palace centre is taken by one of its own pieces:
+    advisorBlocked2: 0,       //   − this when the blocker can leave at once / needs another piece to move first /
+    advisorBlocked3: 0,       //   needs more (expected value − malus, at least advisorBlockedFloor)
+    advisorBlockedFloor: 0.5,
     mobility: 0.02,     // score per legal move more than the opponent
     check: 0.3,         // score when giving check
     win: 1000,          // win score (checkmate / opponent has no moves)
@@ -145,8 +156,65 @@ JieqiBots.module(function (root) {
     for (const [t, prob] of Object.entries(J.revealProbabilities(state, p.side))) {
       ev += prob * (t === 'A' ? w.A.single : typeValueAt(state, J, t, p.side, sq, phase, w));
     }
-    return ev + w.hiddenBonus - developmentPenalty(p, J.X(sq), w);
+    const v = ev + w.hiddenBonus - developmentPenalty(p, J.X(sq), w);
+    return hiddenAdjOn(w) ? hiddenAdjusted(state.board, J, sq, p, v, phase, w) : v;
   }
+
+  /** A revealed Pawn of `by` attacks square sq (forward; sideways once across the river). */
+  function pawnAttacks(board, J, sq, by) {
+    const x = J.X(sq), y = J.Y(sq), fwd = by === 'r' ? -1 : 1;
+    const isP = (q) => q && q.side === by && !q.hidden && q.type === 'P';
+    const yb = y - fwd;
+    if (yb >= 0 && yb <= 9 && isP(board[J.idx(x, yb)])) return true;
+    const crossedHere = by === 'r' ? y <= 4 : y >= 5;
+    return crossedHere && ((x > 0 && isP(board[sq - 1])) || (x < 8 && isP(board[sq + 1])));
+  }
+
+  /**
+   * Moves needed before the piece on square c (blocking a hidden Advisor) is out of the way: 1 if it can move now,
+   * 2 if not but a revealed non-King piece of its side next to it can (approximation), else 3.
+   */
+  function clearMoves(board, J, c, side) {
+    if (J.pseudoTargets(board, c).length) return 1;
+    const x = J.X(c), y = J.Y(c);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if ((!dx && !dy) || nx < 0 || nx > 8 || ny < 0 || ny > 9) continue;
+        const q = board[J.idx(nx, ny)];
+        if (q && q.side === side && !q.hidden && q.type !== 'K' && J.pseudoTargets(board, J.idx(nx, ny)).length) return 2;
+      }
+    }
+    return 3;
+  }
+
+  /**
+   * Step 19: value of the hidden piece p on square i given its expected value tb – a hidden Rook / Cannon still acts as
+   * one; a hidden Pawn held by a revealed enemy Pawn or a hidden Advisor whose palace centre is blocked by its own
+   * piece is hard to reveal and worth less. (Hidden pieces always stand on their start squares.)
+   */
+  function hiddenAdjusted(board, J, i, p, tb, phase, w) {
+    const end = phase === 'endgame';
+    switch (p.role) {
+      case 'R': return tb + (end ? w.hiddenRookBonusEnd : w.hiddenRookBonus);
+      case 'C': return tb + (end ? w.hiddenCannonBonusEnd : w.hiddenCannonBonus);
+      case 'P': {
+        if (!(w.blockedPawnValue > 0)) return tb;
+        const f = i + (p.side === 'r' ? -9 : 9);
+        return !board[f] && pawnAttacks(board, J, f, p.side === 'r' ? 'b' : 'r') ? w.blockedPawnValue : tb;
+      }
+      case 'A': {
+        if (!(w.advisorBlocked1 > 0)) return tb;
+        const c = J.idx(4, p.side === 'r' ? 8 : 1), q = board[c];
+        if (!q || q.side !== p.side) return tb;
+        const k = clearMoves(board, J, c, p.side);
+        return Math.max(w.advisorBlockedFloor, tb - (k === 1 ? w.advisorBlocked1 : k === 2 ? w.advisorBlocked2 : w.advisorBlocked3));
+      }
+    }
+    return tb;
+  }
+  const hiddenAdjOn = (w) => !!(w.hiddenRookBonus || w.hiddenRookBonusEnd || w.hiddenCannonBonus || w.hiddenCannonBonusEnd
+    || w.blockedPawnValue > 0 || w.advisorBlocked1 > 0);
 
   /** Penalty for a still-hidden piece by reveal rank: rank 1 (edge Pawn) gets the full `development`, rank 9 (Rook) none. */
   function developmentPenalty(p, x, w) {
@@ -423,6 +491,7 @@ JieqiBots.module(function (root) {
     let mat = 0;
     const board = state.board;
     const pre = PRE; pre.kR = -1; pre.kB = -1; pre.hR.length = 0; pre.hB.length = 0;
+    const adj = hiddenAdjOn(w);
     for (let i = 0; i < board.length; i++) {
       const p = board[i];
       if (!p) continue;
@@ -433,6 +502,7 @@ JieqiBots.module(function (root) {
         const h = hs[p.side] || (hs[p.side] = hiddenStats(state, J, p.side, phase, w));
         v = h.base + (h.pawnProb ? h.pawnProb * typeValueAt(state, J, 'P', p.side, i, phase, w) : 0)
           - (w.development ? developmentPenalty(p, i % 9, w) : 0);
+        if (adj) v = hiddenAdjusted(board, J, i, p, v, phase, w);
       } else {
         v = typeValueAt(state, J, p.type, p.side, i, phase, w);
       }
@@ -469,7 +539,7 @@ JieqiBots.module(function (root) {
   const lib = (root.JieqiBots.lib = root.JieqiBots.lib || {});
   lib.eval = {
     DEFAULT_WEIGHTS, resolveWeights, gamePhase, piecesOnBoard,
-    typeValueAt, pieceValue, material, evaluate, explain, trappedHidden, horseReach,
+    typeValueAt, pieceValue, material, evaluate, explain, trappedHidden, horseReach, hiddenAdjusted, hiddenAdjOn,
     horseCheckThreats, horseCheckThreatsSlow, cannonsFacingKing, cannonsEmptyFile, centralCannons, bottomCannonControl, cannonScreens,
   };
 });
