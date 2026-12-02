@@ -628,18 +628,28 @@ JieqiBots.module(function (root) {
       return rookDecisive(state, m.to) ? 0 : p.tradeHiddenMalus;
     }
 
-    /** The enemy hidden piece on sq turns out a Rook and the opponent moves: are we lost (≤ −tradeDecisive)? */
+    /**
+     * The enemy hidden piece on sq turns out a Rook and the opponent moves: is that decisive for us? Compared with the
+     * same search where the piece stays hidden, we must lose at least tradeDecisive MORE than the Rook's extra material
+     * (Rook value − the hidden piece's expected value) – the Rook must do real damage (mate threat, fork…), not just
+     * exist. (2026-12-01: an absolute threshold counted the Rook's own material and let a Cannon trade itself early.)
+     */
     function rookDecisive(state, sq) {
-      const st = J.cloneState(state), enemy = J.opp(state.turn);
+      const enemy = J.opp(state.turn);
+      const sub = (st) => {
+        st.turn = enemy; st.rep = null; st.lastMove = null; st.result = null;
+        const r = createSearcher(J, {
+          ...ctx, history: [],
+          params: { ...p, depth: p.tradeDecisiveDepth, tradeHiddenMalus: 0, hiddenKeepBonus: 0, debug: false, randomness: 0, maxNodes: 0, predictStop: false, easyMargin: 0, minDepth: 0 },
+        }, w).think(st, Infinity);
+        return -(r.score + (r.move && r.move._pen ? r.move._pen : 0));          // our score
+      };
+      const base = sub(J.cloneState(state));
+      const st = J.cloneState(state);
       st.board[sq] = { ...st.board[sq], hidden: false, type: 'R' };
       st.pools[enemy].R--;
-      st.turn = enemy; st.rep = null; st.lastMove = null; st.result = null;
-      const sub = createSearcher(J, {
-        ...ctx, history: [],
-        params: { ...p, depth: p.tradeDecisiveDepth, tradeHiddenMalus: 0, hiddenKeepBonus: 0, debug: false, randomness: 0, maxNodes: 0, predictStop: false, easyMargin: 0, minDepth: 0 },
-      }, w).think(st, Infinity);
-      const oppScore = sub.score + (sub.move && sub.move._pen ? sub.move._pen : 0);
-      return -oppScore <= -p.tradeDecisive;
+      const swing = E.typeValueAt(st, J, 'R', enemy, sq, E.gamePhase(state, w), w) - E.pieceValue(state, J, sq, w);
+      return sub(st) - base <= -(swing + p.tradeDecisive);
     }
 
     /**
@@ -1136,6 +1146,7 @@ JieqiBots.module(function (root) {
       const usedNodes = () => (tree ? tree.nodes() : nodes);
       totalNodesThink = usedNodes;
       let prevIter = null;                                   // { nodes, ms } of the iteration before the last one
+      let lastAlive = null;                                  // best move of the last iteration that did not see us lost
       const value = (m, a, b, depth, child, probe) => (tree ? tree.rootValue(m, a, b, depth) : moveValue(state, m, a, b, child, probe));
 
       for (let depth = 1; depth <= maxDepth; depth++) {
@@ -1169,6 +1180,7 @@ JieqiBots.module(function (root) {
           break;
         }
         best = { move: iterBest, score: iterScore, depth };
+        if (iterScore > -(BOUND - 0.5)) lastAlive = { move: iterBest, depth };
         if (p.randomness || p.debug) lastScores = rootMoves.map((m) => [m, m._s]);
         // best move first for the next iteration
         rootMoves.sort((a, b) => (b === iterBest) - (a === iterBest) || b._s - a._s);
@@ -1178,6 +1190,12 @@ JieqiBots.module(function (root) {
           if (stopAfterIteration(depth, iter, prevIter, iterScore, rootMoves, iterBest)) break;
           prevIter = iter;
         }
+      }
+      // lostFallback (2026-12-01): deeper iterations see every move lost (clamped at −chanceBound or mated) and can no
+      // longer tell a long resistance from giving up (game 2026-12-01 #73: Xe i9→d9 thrown away while Sĩ e2→d1 held
+      // longer) – play the best move of the last iteration that still told them apart
+      if (p.lostFallback && best.score <= -(BOUND - 0.5) && lastAlive && lastAlive.move !== best.move) {
+        best = { ...best, move: lastAlive.move, lostFallback: lastAlive.depth };
       }
       if (p.debug && lastScores) best.root = lastScores.map(([m, sc]) => ({ from: m.from, to: m.to, score: +sc.toFixed(2), pen: m._pen }));
       if (p.randomness && lastScores && Math.abs(best.score) < MATE_ZONE) best = pickRandomized(best, lastScores);
@@ -1202,7 +1220,7 @@ JieqiBots.module(function (root) {
       // about 4 s per move in the opening (to search deeper there), 3 s in the middlegame and endgame
       depth: 0, maxDepth: 30, maxTimeMs: 4000, timeScale: 1,
       phaseTime: { opening: 1, middlegame: 0.75, endgame: 0.75 },
-      rootEps: 1e-6, earlyQuietMalus: 0.4, earlyHiddenAbove: 20, hangPrune: true, hangFreeSlot: true, qDepth: 6, qHiddenPly: 1, qCheckPly: 2, deltaMargin: 2, chanceBound: 30, probe: true, tt: true, ttSize: 500000,
+      rootEps: 1e-6, lostFallback: true, earlyQuietMalus: 0.4, earlyHiddenAbove: 20, hangPrune: true, hangFreeSlot: true, qDepth: 6, qHiddenPly: 1, qCheckPly: 2, deltaMargin: 2, chanceBound: 30, probe: true, tt: true, ttSize: 500000,
       nullMove: true, nullR: 2, nullMinDepth: 3, lmr: true, lmrMinDepth: 2, lmrAfter: 4, pvs: false, repetition: true,
       openingOrder: true, revealTopK: 4, revealTopKRoot: 8, randomness: 0, drawThreshold: -0.5,
       ttKeep: false, qRevealUnknown: false,

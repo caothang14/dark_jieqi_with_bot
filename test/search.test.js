@@ -599,3 +599,23 @@ test('earlyQuietMalus: with many hidden pieces on the board a quiet move of a re
   const pen = async (spec) => (await rootOf(spec, s, [])).find('b1→c1').pen;
   close((await pen('search:depth=1,revealTopKRoot=0')) - (await pen('search:depth=1,revealTopKRoot=0,earlyQuietMalus=0')), 0.4);
 });
+
+test('step 19 trade rule: a revealed Cannon does not trade itself for a defended hidden piece just because a Rook there would be strong (game 2026-12-01 #5)', async () => {
+  // Pháo g6xa6 (hidden a6, defended by the hidden a9 Rook-square piece; Black's pool: 2 Rooks of 12) was allowed: the
+  // "decisive Rook" test counted the Rook's own material. Now it costs 1.5 and the bot reveals e3→e4 instead.
+  const r = require('../gamelog').replay('Đỏ: [úp Mã]→Pháo h0→g2 Đen: [úp Tốt]→Tốt i6→i5 Đỏ: Pháo g2→g6 ăn Tốt (úp) Đen: [úp Tốt]→Tốt c6→c5 Seed: 1556245524');
+  const s = r.states[4];
+  const { find } = await rootOf('level-4-full:depth=3', J.viewFor(s, 'r'), r.states.slice(1).map((x) => ({ from: x.lastMove.from, to: x.lastMove.to })));
+  close(find('g6→a6').pen, 1.5);
+});
+
+// game 2026-12-01 (seed 1556245524), moves 1–72: Red is mated whatever it does (no Rook left in its pool)
+const GAME_1201 = 'Đỏ: [úp Mã]→Pháo h0→g2 Đen: [úp Tốt]→Tốt i6→i5 Đỏ: Pháo g2→g6 ăn Tốt (úp) Đen: [úp Tốt]→Tốt c6→c5 Đỏ: Pháo g6→a6 ăn Tượng (úp) Đen: [úp Xe]→Tốt a9→a6 ăn Pháo Đỏ: [úp Tốt]→Tượng e3→e4 Đen: [úp Mã]→Sĩ b9→c7 Đỏ: [úp Tốt]→Tốt a3→a4 Đen: [úp Mã]→Sĩ h9→g7 Đỏ: Tượng e4→g6 Đen: [úp Tốt]→Mã e6→e5 Đỏ: [úp Mã]→Xe b0→a2 Đen: [úp Tượng]→Xe g9→e7 Đỏ: [úp Tượng]→Sĩ c0→e2 Đen: Mã e5→g6 ăn Tượng Đỏ: [úp Tốt]→Sĩ g3→g4 Đen: [úp Sĩ]→Tượng f9→e8 Đỏ: [úp Sĩ]→Tốt d0→e1 Đen: [úp Pháo]→Pháo h7→h4 Đỏ: [úp Tượng]→Xe g0→i2 Đen: Mã g6→e5 Đỏ: Sĩ g4→f3 Đen: Tốt c5→c4 Đỏ: Xe a2→a3 Đen: Tốt c4→d4 Đỏ: Xe a3→b3 Đen: [úp Pháo]→Tốt b7→b2 ăn Pháo (úp) Đỏ: Xe b3→b2 ăn Tốt Đen: [úp Tượng]→Pháo c9→a7 Đỏ: [úp Tốt]→Mã i3→i4 Đen: Tốt i5→i4 ăn Mã Đỏ: [úp Tốt]→Mã c3→c4 Đen: Mã e5→c4 ăn Mã Đỏ: Xe b2→b7 Đen: Pháo a7→a9 Đỏ: Xe i2→i1 Đen: Tốt i4→i3 Đỏ: Xe b7→a7 Đen: Pháo a9→c9 Đỏ: Xe i1→g1 Đen: Sĩ g7→f6 Đỏ: Xe a7→a6 ăn Tốt Đen: Sĩ c7→d6 Đỏ: Xe g1→g4 Đen: Pháo h4→h6 Đỏ: Xe a6→a9 Đen: Pháo c9→c6 Đỏ: Xe g4→d4 ăn Tốt Đen: Mã c4→b6 Đỏ: Xe d4→h4 Đen: Pháo h6→g6 Đỏ: Xe h4→b4 Đen: Sĩ d6→c5 Đỏ: Xe b4→b5 Đen: Xe e7→e5 Đỏ: Tốt a4→a5 Đen: Sĩ f6→e7 Đỏ: Tốt a5→a6 Đen: Mã b6→c8 Đỏ: Xe a9→d9 ăn Mã (úp) Đen: Tướng e9→d9 ăn Xe Đỏ: Xe b5→b9 Đen: Tướng d9→d8 Đỏ: Xe b9→i9 ăn Xe (úp) Đen: Xe e5→d5 Đỏ: Xe i9→i3 ăn Tốt Đen: Pháo g6→a6 ăn Tốt Đỏ: [úp Pháo]→Tượng h2→h8 Đen: Pháo a6→b6 Đỏ: Xe i3→i9 Đen: Pháo b6→b0 Đỏ: Xe i9→d9 Đen: Tướng d8→d9 ăn Xe Đỏ: Sĩ e2→d3 Seed: 1556245524';
+test('lostFallback: when every move is lost, the move of the last iteration that still told them apart (game 2026-12-01 #73)', async () => {
+  const r = require('../gamelog').replay(GAME_1201.split(' Đen: Tướng d8→d9')[0] + ' Seed: 1556245524');
+  const s = r.states[72];
+  const history = r.states.slice(1, 73).map((x) => ({ from: x.lastMove.from, to: x.lastMove.to }));
+  const play = (spec) => bots.resolve(spec).chooseMove(J.viewFor(s, 'r'), J, { ...ctx('r'), history });
+  assert.strictEqual(name((await play('level-4-full:depth=8,lostFallback=false')).move), 'i9→d9', 'the Rook is thrown away');
+  assert.ok(['e2→d1', 'e2→d3'].includes(name((await play('level-4-full:depth=8')).move)));
+});
