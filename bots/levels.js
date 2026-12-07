@@ -34,7 +34,8 @@ JieqiBots.module(function (root) {
   Bots.variant('search', {
     id: 'level-4-v16', name: 'Bot tham ăn',
     description: 'Bản trước bước 19: chấm quân úp theo giá trị trung bình nên hay đổi quân úp, ham ăn quân úp của đối thủ.',
-    params: { ...Bots.lib.search.ECO_PARAMS, ...Bots.lib.search.STEP19_OFF },
+    // step 23 (user 2026-12-07): the fixes from the games of 2026-12-07 apply to every bot, Bot tham ăn included
+    params: { ...Bots.lib.search.ECO_PARAMS, ...Bots.lib.search.STEP19_OFF, ...Bots.lib.search.STEP23_ON },
   });
   Bots.variant('search', {
     id: 'level-4-full', name: 'Bot Cải tiến 2',

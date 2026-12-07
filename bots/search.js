@@ -580,7 +580,8 @@ JieqiBots.module(function (root) {
       // step 22 (raidFreeOk, user 2026-12-07): a raid onto a hidden piece nobody can take back is a free capture
       const raidFree = p.raidFreeOk && mover.role === 'C' && target.hidden
         && !J.isSquareAttacked(boardAfter(state, m), m.to, J.opp(mover.side));
-      const raidOk = raidFree || (p.cannonRaidRookRule
+      // step 23 (raidOnlyFree, user 2026-12-07): no raid without the penalty except a free one, even with more Rooks
+      const raidOk = p.raidOnlyFree ? raidFree : raidFree || (p.cannonRaidRookRule
         ? target.role === 'H' && revealedCount(state, mover.side, 'R') > revealedCount(state, J.opp(mover.side), 'R')
         : hasRevealedRook(state, mover.side) && poolStrength(state, J.opp(mover.side)) > poolStrength(state, mover.side))
         || (mover.role === 'C' && hiddenSwapOk(state, mover.side));
@@ -649,6 +650,13 @@ JieqiBots.module(function (root) {
       const role = state.board[m.from].role;
       const mal = role === 'R' ? p.revealRookMalus : role === 'C' ? p.revealCannonMalus : 0;
       if (!(mal > 0) || isThreatened(state, m.from) || givesCheck(state, m)) return 0;
+      // step 23 (book #19, user 2026-12-07): get the second Rook out – our pool still has a Rook while the opponent has
+      // more Rooks out than we do (opening / middlegame): revealing a hidden Rook-square piece is not penalised
+      if (role === 'R' && p.secondRookFree) {
+        const side = state.board[m.from].side;
+        if ((state.pools[side].R || 0) > 0 && revealedCount(state, J.opp(side), 'R') > revealedCount(state, side, 'R')
+            && E.gamePhase(state, w) !== 'endgame') return 0;
+      }
       return mal;
     }
 
@@ -1002,6 +1010,9 @@ JieqiBots.module(function (root) {
           const ownHalf = side === 'r' ? y >= 5 : y <= 4;
           if (!pc) { if (ownHalf) files.push(sq); continue; }
           if (pc.side === enemy && !pc.hidden && pc.type === 'C') { if (frontOk && ours <= 2) ctx16.cannon = { files: new Set(files) }; break; }
+          // step 23 (game 2026-12-07 #37): an enemy piece between is not "pháo trống" – a piece we put in front of the
+          // King would only become the screen of a Cannon check once that enemy piece moves
+          if (pc.side === enemy && p.antiEmptyEnemyStop) break;
           if (pc.side === side && ownHalf) ours++;
         }
       }
@@ -1122,6 +1133,13 @@ JieqiBots.module(function (root) {
           else if (!J.isSquareAttacked(b, e.sq, side) && J.isSquareAttacked(b2, e.sq, side)) chase = true;
         }
         if ((chase || block) && safeLanding(state, m)) adj -= p.antiEyeBonus + (chase && mover.hidden && mover.role === 'H' ? p.antiEyeHorseExtra : 0);
+      }
+      // step 23 (user 2026-12-07, games 2026-12-07): a quiet check or a move straight back to the square our previous
+      // move came from, by a revealed piece that is not escaping – mild tie-breakers against aimless checks/shuffles
+      if (!target && !mover.hidden && kind !== 'K' && (p.quietCheckMalus > 0 || p.backForthMalus > 0) && !isThreatened(state, m.from)) {
+        if (p.quietCheckMalus > 0 && givesCheck(state, m)) adj += p.quietCheckMalus;
+        const hh = c.history;
+        if (p.backForthMalus > 0 && hh.length >= 2 && hh[hh.length - 2].to === m.from && hh[hh.length - 2].from === m.to) adj += p.backForthMalus;
       }
       if (c.phase === 'endgame' || target || kind === 'K') return adj;
       if (mover.hidden || isThreatened(state, m.from) || givesCheck(state, m)) return adj;
@@ -1263,6 +1281,8 @@ JieqiBots.module(function (root) {
     return Math.max(20, base * p.timeScale * (p.phaseTime[phase] || 1));
   }
 
+  // step 23 (user 2026-12-07, after the games of 2026-12-07) – on in every bot of "Đấu với máy"
+  const STEP23_ON = { antiEmptyEnemyStop: true, quietCheckMalus: 0.3, backForthMalus: 0.3, raidOnlyFree: true, secondRookFree: true };
   Bots.register({
     id: 'search',
     name: 'Bot tìm kiếm',
@@ -1307,6 +1327,7 @@ JieqiBots.module(function (root) {
       revealRookMalus: 1, revealCannonMalus: 0.5, cannonRaidRookRule: false,
       tradeHiddenMalus: 1.5, tradeRookProb: 1 / 3, tradeDecisive: 4, tradeDecisiveDepth: 2, hiddenKeepBonus: 0,
       hiddenKeepMode: 'lost', raidFreeOk: true,                         // step 22 (user 2026-12-07), all bots
+      ...STEP23_ON,                                                     // step 23 (user 2026-12-07), all bots
       // step 21 root rules (book) – OFF here, ON only in BOOK_PARAMS ("Bot đọc từ sách")
       cannonLeapByOutcome: false, raidHoleMalus: 0, raidHoleMax: 2, hiddenSwapGap: 0, hiddenSwapAttackers: 2,
     },
@@ -1344,8 +1365,11 @@ JieqiBots.module(function (root) {
     raidHoleMalus: 0.5, raidHoleMax: 2,                              // hole left by a hidden-Cannon raid
     hiddenSwapGap: 4, hiddenSwapAttackers: 2,                        // hidden-for-hidden Cannon swap allowed
   };
+  // step 23 off: anti-pháo-trống bonus through enemy pieces, no check/shuffle tie-breakers, raids allowed by the
+  // older conditions, revealing the hidden Rook-square piece always penalised
+  const STEP23_OFF = { antiEmptyEnemyStop: false, quietCheckMalus: 0, backForthMalus: 0, raidOnlyFree: false, secondRookFree: false };
   // step 22 off: hidden-keep bonus counting every hidden piece (reveals too), raid onto an undefended piece penalised
-  const STEP22_OFF = { hiddenKeepMode: 'board', raidFreeOk: false };
+  const STEP22_OFF = { ...STEP23_OFF, hiddenKeepMode: 'board', raidFreeOk: false };
   // step 21 off (explicit, so a reference stays unchanged even if a base value changes later)
   const STEP21_OFF = {
     ...STEP22_OFF,
@@ -1432,6 +1456,11 @@ JieqiBots.module(function (root) {
     params: { ...STEP21_OFF, earlyQuietMalus: 0 },
   });
   Bots.variant('search', {
+    id: 'search-v22', name: 'Bot tìm kiếm (bước 22)', hidden: true,
+    description: '[Tham chiếu] Bản trước bước 23 (sửa luật pháo trống, phạt nhẹ nước chiếu/đi đi lại lại, chỉ vật pháo khi ăn không, ra Xe thứ hai).',
+    params: { ...STEP23_OFF },
+  });
+  Bots.variant('search', {
     id: 'search-v21', name: 'Bot tìm kiếm (bước 21)', hidden: true,
     description: '[Tham chiếu] Bản trước bước 22 (thưởng giữ quân úp chỉ tính quân bị ăn, vật pháo ăn không không bị phạt).',
     params: { ...STEP22_OFF },
@@ -1472,5 +1501,5 @@ JieqiBots.module(function (root) {
   // nodeScale (2026-11-23): the node budget per phase, so that the CPU time per move is the same in every phase –
   // measured ≈ 470 nodes/ms in the opening / middlegame, ≈ 625 in the endgame (fewer pieces) → endgame × 1.4
   const ECO_PARAMS = { maxNodes: 1200000, predictStop: true, easyMargin: 3, minDepth: 3, nodeScale: { opening: 1, middlegame: 1, endgame: 1.4 } };
-  Bots.lib.search = { createSearcher, outcomes, hashState, ECO_PARAMS, hangingMove, STEP19_OFF, STEP21_OFF, STEP22_OFF, BOOK_PARAMS };
+  Bots.lib.search = { createSearcher, outcomes, hashState, ECO_PARAMS, hangingMove, STEP19_OFF, STEP21_OFF, STEP22_OFF, STEP23_ON, STEP23_OFF, BOOK_PARAMS };
 });

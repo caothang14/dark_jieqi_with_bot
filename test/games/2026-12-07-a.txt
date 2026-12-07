@@ -1,0 +1,119 @@
+Đỏ: [úp Mã]→Pháo h0→g2 d3 · -1.78 · 927ms
+Đen: [úp Tốt]→Tốt i6→i5
+Đỏ: Pháo g2→g6 ăn Xe (úp) d3 · +0.18 · 454ms
+Đen: [úp Tốt]→Tốt c6→c5
+Đỏ: [úp Tốt]→Xe e3→e4 d3 · +5.07 · 532ms
+Đen: [úp Tượng]→Xe g9→e7
+Đỏ: Pháo g6→g9 d3 · +10.78 · 379ms
+Đen: [úp Sĩ]→Mã f9→e8
+Đỏ: Pháo g9→i9 ăn Tốt (úp) d4 · +10.32 · 908ms
+Đen: [úp Mã]→Tốt h9→g7
+Đỏ: [úp Tốt]→Sĩ a3→a4 d3 · +9.41 · 303ms
+Đen: [úp Tốt]→Tượng a6→a5
+Đỏ: Xe e4→b4 d3 · +8.69 · 576ms
+Đen: [úp Pháo]→Sĩ b7→b2 ăn Tốt (úp)
+Đỏ: Xe b4→b2 ăn Sĩ d4 · +7.37 · 463ms
+Đen: Tượng a5→c3 ăn Sĩ (úp)
+Đỏ: [úp Tốt]→Tượng g3→g4 d4 · +6.75 · 952ms
+Đen: [úp Tốt]→Mã e6→e5
+Đỏ: Tượng g4→e2 d3 · +5.72 · 1019ms
+Đen: Mã e5→f3
+Đỏ: [úp Pháo]→Mã h2→f2 d4 · +3.08 · 1779ms
+Đen: [úp Mã]→Sĩ b9→c7
+Đỏ: Xe b2→c2 d5 · +4.29 · 2200ms
+Đen: Xe e7→e3
+Đỏ: Xe c2→d2 d4 · +4.88 · 3003ms
+Đen: Mã e8→d6
+Đỏ: Mã f2→h3 d4 · +3.96 · 1088ms
+Đen: [úp Pháo]→Pháo h7→h4
+Đỏ: [úp Mã]→Mã b0→c2 d3 · +2.72 · 482ms
+Đen: Pháo h4→e4
+Đỏ: [úp Sĩ]→Xe d0→e1 d3 · +3.6 · 567ms
+Đen: Mã f3→e1 ăn Xe
+Đỏ: Xe d2→d6 ăn Mã d3 · +0.14 · 127ms
+Đen: Mã e1→c2 ăn Mã
+Đỏ: Xe d6→e6 d3 · -0.42 · 134ms
+Đen: [úp Sĩ]→Tượng d9→e8
+Đỏ: [úp Sĩ]→Tốt f0→e1 d6 · -4.36 · 1801ms
+Đen: Pháo e4→e2 ăn Tượng
+Đỏ: Tốt e1→e2 ăn Pháo d6 · -4.97 · 406ms
+Đen: Xe e3→e6 ăn Xe
+Đỏ: [úp Tượng]→Pháo g0→i2 d6 · -6.21 · 1664ms
+Đen: Mã c2→a1
+Đỏ: [úp Xe]→Tốt a0→a1 ăn Mã d6 · -2.75 · 751ms
+Đen: Sĩ c7→d8
+Đỏ: Mã h3→g5 d6 · -1.84 · 828ms
+Đen: Xe e6→g6
+Đỏ: Pháo i9→g9 d7 · +1.04 · 886ms
+Đen: Xe g6→f6
+Đỏ: Pháo i2→i5 ăn Tốt d7 · +1.66 · 634ms
+Đen: Tướng e9→f9
+Đỏ: Pháo i5→i9 d7 · +2.58 · 812ms
+Đen: Tướng f9→f8
+Đỏ: Pháo g9→a9 ăn Pháo (úp) d7 · +2.2 · 1393ms
+Đen: Tốt g7→g6
+Đỏ: Mã g5→i6 d8 · +4 · 2317ms
+Đen: Xe f6→f7
+Đỏ: Tốt a1→a2 d7 · +3.88 · 1052ms
+Đen: Xe f7→i7
+Đỏ: Mã i6→h4 d8 · +3.84 · 1038ms
+Đen: [úp Tượng]→Tốt c9→a7
+Đỏ: Pháo i9→d9 d8 · +1.72 · 1354ms
+Đen: Tốt g6→g5
+Đỏ: Mã h4→f3 d8 · +3.88 · 1165ms
+Đen: Tốt g5→g4
+Đỏ: Sĩ a4→b3 d7 · +3.3 · 478ms
+Đen: Tốt g4→f4
+Đỏ: Mã f3→d2 d7 · +3.64 · 2338ms
+Đen: Xe i7→b7
+Đỏ: Pháo d9→g9 d8 · +0.62 · 737ms
+Đen: Xe b7→b9
+Đỏ: Pháo g9→g1 d8 · +0.47 · 976ms
+Đen: Tượng e8→g6
+Đỏ: Pháo a9→a8 d9 · +3.82 · 2259ms
+Đen: Xe b9→b8
+Đỏ: Pháo a8→a9 d8 · +3.9 · 660ms
+Đen: Sĩ d8→e7
+Đỏ: Pháo g1→d1 d7 · +3.82 · 803ms
+Đen: Tốt f4→f3
+Đỏ: Pháo d1→f1 d7 · +3.68 · 1244ms
+Đen: Tướng f8→e8
+Đỏ: Tốt e2→e3 d7 · +2.44 · 1034ms
+Đen: Tốt f3→e3 ăn Tốt
+Đỏ: Pháo f1→i1 d7 · +2 · 1025ms
+Đen: Tốt e3→d3
+Đỏ: Mã d2→f3 d8 · -2.46 · 1619ms
+Đen: Xe b8→b3 ăn Sĩ
+Đỏ: Pháo i1→c1 d8 · -2.2 · 1336ms
+Đen: Xe b3→b5
+Đỏ: Pháo a9→c9 d7 · -2.06 · 599ms
+Đen: Tốt c5→c4
+Đỏ: Tốt a2→a3 d7 · -3.06 · 927ms
+Đen: Xe b5→f5
+Đỏ: Mã f3→h2 d7 · -3.32 · 3003ms
+Đen: Xe f5→e5
+Đỏ: Tướng e0→f0 d8 · -3.22 · 870ms
+Đen: Xe e5→f5
+Đỏ: Tướng f0→e0 d1 · +999 · 10ms
+Đen: Tốt c4→d4
+Đỏ: [úp Tốt]→Tượng i3→i4 d7 · -2.94 · 1868ms
+Đen: Tượng g6→i4 ăn Tượng
+Đỏ: Mã h2→i4 ăn Tượng d8 · -3.05 · 964ms
+Đen: Tốt d3→d2
+Đỏ: Pháo c1→e1 d8 · -2.91 · 2223ms
+Đen: Sĩ e7→d6
+Đỏ: Mã i4→g3 d7 · -2.66 · 999ms
+Đen: Xe f5→f3
+Đỏ: [úp Tượng]→Tốt c0→e2 d8 · -2.61 · 1570ms
+Đen: Tướng e8→d8
+Đỏ: Mã g3→h1 d8 · -7.23 · 1342ms
+Đen: Tốt d2→e2 ăn Tốt
+Đỏ: [úp Xe]→Tốt i0→f0 d8 · -22.75 · 1318ms
+Đen: Tốt e2→e1 ăn Pháo
+Đỏ: Tướng e0→d0 d0 · 0 · 2ms
+Đen: Xe f3→d3
+
+Seed: 3971665802
+
+Lên sĩ úp là xe để mất xe có phải nước bắt buộc ko? 
+Bị lừa mất xe ngửa có phải nước mà bot ko tính được ko? 

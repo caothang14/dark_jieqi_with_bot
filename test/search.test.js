@@ -548,7 +548,7 @@ test('step 21 eval: Pawns in the own palace, Elephant lattices, trapped pieces b
 test('step 21 root: "chiết quân" penalty by outcome, hidden-for-hidden Cannon swap once we are developed', async () => {
   const st = J.createGame({ seed: 3 });
   // b2 → b6 (hidden Cannon into the enemy Pawn row): old 1 × P(A/E/P) = 9/15, new P 0.5 + H 1 + E 1 → 13/30
-  const pen = async (spec, s, mv) => (await rootOf(`${spec}:depth=1,revealTopKRoot=0`, s, [])).find(mv).pen;
+  const pen = async (spec, s, mv) => (await rootOf(`${spec}${spec.includes(':') ? ',' : ':'}depth=1,revealTopKRoot=0`, s, [])).find(mv).pen;
   const d = await pen('search-book', st, 'b2→b6') - await pen('search', st, 'b2→b6');
   assert.ok(Math.abs(d - (13 / 30 - 9 / 15)) < 1e-5, `${d}`);                // pen is rounded to 6 digits
   // Red has a revealed Cannon and Horse (no Rook), its pool is much weaker: the raid b2xb9 is a swap, no penalty
@@ -557,7 +557,8 @@ test('step 21 root: "chiết quân" penalty by outcome, hidden-for-hidden Cannon
   s.board[J.idx(8, 6)] = { side: 'r', type: 'C', hidden: false, role: 'C' };
   s.pools.r = { ...s.pools.r, H: 1, C: 1 };
   close(await pen('search', s, 'b2→b9'), 1.5);                              // the step-7 raid malus
-  close(await pen('search-book', s, 'b2→b9'), 0);
+  close(await pen('search-book:raidOnlyFree=false', s, 'b2→b9'), 0);
+  close(await pen('search-book', s, 'b2→b9'), 1.5);       // step 23 (user): no raid unless free, the swap rule included
   // raid hole: a random game (seed 918) where Black's h7xh0 lets Red attack one more of our hidden pieces
   const rnd = bots.seededRandom(95);
   let g = J.createGame({ seed: 918 });
@@ -602,6 +603,31 @@ test('step 22: fast tree = reference tree with the keep bonus (lost mode) and th
     const b = await bots.resolve('level-4-book:depth=3,fast=false').chooseMove(J.cloneState(v), J, ctx());
     assert.deepStrictEqual([a.move.from, a.move.to, a.info.score], [b.move.from, b.move.to, b.info.score], `game ${g}`);
   }
+});
+
+// ── step 23 (user 2026-12-07; the two games of 2026-12-07 in test/games, replayed exactly from their seeds) ──
+const LogT = require('../gamelog');
+function gamePos(file, k) {
+  const r = LogT.replay(require('fs').readFileSync(require('path').join(__dirname, 'games', file), 'utf8'));
+  const st = r.states[k];
+  return { s: J.viewFor(st, st.turn), history: r.states.slice(1, k + 1).map((h) => ({ from: h.lastMove.from, to: h.lastMove.to })) };
+}
+test('step 23: pháo trống bonus not through an enemy piece, quiet-check malus, raids only when free, second Rook', async () => {
+  const pen = async (spec, file, k, mv) => { const { s, history } = gamePos(file, k); return (await rootOf(`${spec}:depth=1,revealTopKRoot=0`, s, history)).find(mv).pen; };
+  // game a #37: Black Pháo e4 behind its own Rook e3 on Red's King file – not pháo trống; Sĩ f0→e1 got 3.0 and later
+  // became the screen of Pháo e4xe2+ (the Rook e6 was lost)
+  close(await pen('search-v22', '2026-12-07-a.txt', 36, 'f0→e1'), -3);
+  assert.ok(await pen('search', '2026-12-07-a.txt', 36, 'f0→e1') >= 0);
+  const { s, history } = gamePos('2026-12-07-a.txt', 36);
+  assert.strictEqual(name((await rootOf('level-4-book:depth=4', s, history)).r.move), 'c0→a2');
+  // game b #3: hidden Cannon raid b2xb9 onto a defended hidden piece with more Rooks out – no longer allowed
+  close(await pen('search-v22', '2026-12-07-b.txt', 2, 'b2→b9'), 0);
+  close(await pen('search', '2026-12-07-b.txt', 2, 'b2→b9'), 1.5);
+  // game b #19: Black has a Rook out, Red none and a Rook in its pool → revealing the hidden Rook-square piece is free
+  close(await pen('search-v22', '2026-12-07-b.txt', 18, 'i0→i1'), 1);
+  close(await pen('search', '2026-12-07-b.txt', 18, 'i0→i1'), 0);
+  // game b #55: the quiet Cannon check b5→b9 costs 0.3
+  close(await pen('search', '2026-12-07-b.txt', 54, 'b5→b9') - await pen('search-v22', '2026-12-07-b.txt', 54, 'b5→b9'), 0.3);
 });
 
 (async () => {
@@ -715,7 +741,9 @@ test('lostFallback: when every move is lost, the move of the last iteration that
   const r = require('../gamelog').replay(GAME_1201.split(' Đen: Tướng d8→d9')[0] + ' Seed: 1556245524');
   const s = r.states[72];
   const history = r.states.slice(1, 73).map((x) => ({ from: x.lastMove.from, to: x.lastMove.to }));
-  const play = (spec) => bots.resolve(spec).chooseMove(J.viewFor(s, 'r'), J, { ...ctx('r'), history });
+  // the bot as it was then (step 23 off – its quiet-check malus changes this lost position's choice)
+  const OFF23 = 'antiEmptyEnemyStop=false,quietCheckMalus=0,backForthMalus=0,raidOnlyFree=false,secondRookFree=false';
+  const play = (spec) => bots.resolve(`${spec},${OFF23}`).chooseMove(J.viewFor(s, 'r'), J, { ...ctx('r'), history });
   assert.strictEqual(name((await play('level-4-full:depth=8,lostFallback=false')).move), 'i9→d9', 'the Rook is thrown away');
   assert.ok(['e2→d1', 'e2→d3'].includes(name((await play('level-4-full:depth=8')).move)));
 });
