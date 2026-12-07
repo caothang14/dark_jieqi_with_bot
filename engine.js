@@ -493,7 +493,7 @@
     const board = state.board;
     attackMap(board, 'r', SCAN_MAP_R);
     attackMap(board, 'b', SCAN_MAP_B);
-    let mobR = 0, mobB = 0, trapR = 0, trapB = 0, kR = -1, kB = -1;
+    let mobR = 0, mobB = 0, trapR = 0, trapB = 0, rcR = 0, rcB = 0, kR = -1, kB = -1;
     for (let i = 0; i < 90; i++) {
       const p = board[i];
       if (!p) continue;
@@ -505,10 +505,13 @@
         const enemyMap = red ? SCAN_MAP_B : SCAN_MAP_R;
         let safe = false;
         for (let j = 0; j < k && !safe; j++) if (!enemyMap[SCAN_BUF[j]]) safe = true;
-        if (!safe) { if (red) trapR++; else trapB++; }
+        if (!safe) {
+          const rc = p.role === 'R' || p.role === 'C';        // trapped hidden Rook / Cannon-square piece (step 21)
+          if (red) { trapR++; if (rc) rcR++; } else { trapB++; if (rc) rcB++; }
+        }
       }
     }
-    out.mobR = mobR; out.mobB = mobB; out.trapR = trapR; out.trapB = trapB;
+    out.mobR = mobR; out.mobB = mobB; out.trapR = trapR; out.trapB = trapB; out.trapRCR = rcR; out.trapRCB = rcB;
     out.checkR = kR < 0 || !!SCAN_MAP_B[kR];
     out.checkB = kB < 0 || !!SCAN_MAP_R[kB];
     return out;

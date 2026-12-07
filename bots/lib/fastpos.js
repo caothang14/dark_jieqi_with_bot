@@ -107,6 +107,9 @@ JieqiBots.module(function (root) {
       kingSafety: !!(w.horseCheckThreat || w.cannonFacingKing || w.cannonEmptyFile || w.centralCannon || w.bottomCannon
         || w.cannonFacingKingAway || w.cannonFile2 || w.palaceCenterControlled),
       cannonFile: !!(w.cannonFacingKingAway || w.cannonFile2 || w.palaceCenterControlled),
+      eLat: !!(w.eLatticeKing || w.eLatticePalace || w.eLatticeWeak),              // step 21
+      trapW: w.trappedEndFactor !== 1 || w.trappedRoleRC !== 1 || w.trappedValueRef > 0,
+      brc: !!(w.backRankCannon || w.backRankCannonHit),
       hiddenAdj: !!(w.hiddenRookBonus || w.hiddenRookBonusEnd || w.hiddenCannonBonus || w.hiddenCannonBonusEnd
         || w.blockedPawnValue > 0 || w.advisorBlocked1 > 0),
     };
@@ -165,6 +168,15 @@ JieqiBots.module(function (root) {
       this.sp0 = this.sp;
       this.pv = new Float64Array(180);                   // Pawn value of side s on square i
       for (let s2 = 0; s2 < 2; s2++) for (let i = 0; i < 90; i++) this.pv[s2 * 90 + i] = this.pawnValue(s2, i);
+      // step 21: value of a REVEALED Pawn (+ P.palace on its own palace) and the Elephant lattice term
+      this.pvr = new Float64Array(180); this.eAdj = new Float64Array(180);
+      for (let s2 = 0; s2 < 2; s2++) {
+        for (let i = 0; i < 90; i++) {
+          const pal = this.palaceAdj(s2, i);
+          this.pvr[s2 * 90 + i] = pal ? this.pv[s2 * 90 + i] + pal : this.pv[s2 * 90 + i];
+          this.eAdj[s2 * 90 + i] = this.latticeAdj(s2, i);
+        }
+      }
       this.attR = new Uint8Array(90); this.attB = new Uint8Array(90);
       this.evalKeys = new Float64Array(EVAL_MASK + 1).fill(-1); this.evalVals = new Float64Array(EVAL_MASK + 1);
       this.buf = new Int16Array(64);
@@ -652,11 +664,29 @@ JieqiBots.module(function (root) {
       return crossed(s, y) ? P_.crossed : P_.home;
     }
 
+    /** eval.js pawnPalaceAdj: P.palace for a revealed Pawn on its own palace except the centre. */
+    palaceAdj(s, i) {
+      const w = this.fw.w, x = SX[i], y = SY[i];
+      if (!w.P.palace || x < 3 || x > 5 || (s === 0 ? y < 7 : y > 2) || (x === 4 && y === (s === 0 ? 8 : 1))) return 0;
+      return w.P.palace;
+    }
+
+    /** eval.js elephantLattice. */
+    latticeAdj(s, i) {
+      const w = this.fw.w, x = SX[i], y = SY[i];
+      if (x & 1) return -w.eLatticeWeak;
+      if ((((x >> 1) + (y >> 1)) & 1) !== 0) return 0;
+      return ((y & 1) === 0) === (s === 0) ? w.eLatticeKing : w.eLatticePalace;
+    }
+
     typeValue(kind, s, i, phase) {
       const w = this.fw.w;
       switch (kind) {
         case P: return this.pawnValue(s, i);
-        case E: return w.E + (w.crossedAE && crossed(s, SY[i]) ? w.crossedAE : 0);
+        case E: {
+          const v = w.E + (w.crossedAE && crossed(s, SY[i]) ? w.crossedAE : 0);
+          return this.fw.eLat ? v + this.eAdj[s * 90 + i] : v;
+        }
         case A: {
           let paired = false;
           const list = ADV_ALL[i], want = (s << 4) | A;
@@ -670,18 +700,19 @@ JieqiBots.module(function (root) {
       return 0;
     }
 
-    /** eval.js hiddenStats → [base, pawnProb] in out[s*2], out[s*2+1]. */
+    /** eval.js hiddenStats → [base, pawnProb, eProb] in out[s*3 .. s*3+2]. */
     hiddenStats(s, phase, out) {
       const w = this.fw.w, o = this.poolOrder[s], total = this.poolTotal(s);
-      let base = w.hiddenBonus, pawnProb = 0;
+      let base = w.hiddenBonus, pawnProb = 0, eProb = 0;
       for (let k = 0; k < o.length; k++) {
         const kind = o[k], c = this.pool[s * 8 + kind];
         if (c <= 0) continue;
         const prob = c / total;
         if (kind === P) pawnProb = prob;
         else base += prob * (kind === A ? w.A.single : kind === E ? w.E : kind === H ? this.fw.H[phase] : kind === C ? this.fw.C[phase] : this.fw.R[phase]);
+        if (kind === E) eProb = prob;
       }
-      out[s * 2] = base; out[s * 2 + 1] = pawnProb;
+      out[s * 3] = base; out[s * 3 + 1] = pawnProb; out[s * 3 + 2] = eProb;
     }
 
     /**
@@ -702,12 +733,12 @@ JieqiBots.module(function (root) {
       const b = this.b, fw = this.fw, w = fw.w;
       const phase = this.phase();
       const hs = HS; HS_DONE[0] = HS_DONE[1] = 0;
-      const pv = this.pv, simple = fw.simple[phase];
+      const pv = this.pv, pvr = this.pvr, simple = fw.simple[phase], eLat = fw.eLat;
       const scan = w.mobility || w.check || w.hiddenTrapped;
       const attR = this.attR, attB = this.attB;
       if (scan) { attR.fill(0); attB.fill(0); }
       let mat = 0, kR = -1, kB = -1, nhR = 0, nhB = 0;
-      let mobR = 0, mobB = 0, trapR = 0, trapB = 0, anyHidden = false;
+      let mobR = 0, mobB = 0, trapR = 0, trapB = 0, rcR = 0, rcB = 0, anyHidden = false;
       // one pass: material (summed in square order, like eval.js), move counts and attack maps of both sides
       for (let i = 0; i < 90; i++) {
         const c = b[i];
@@ -718,13 +749,14 @@ JieqiBots.module(function (root) {
         if (c & HID) {
           anyHidden = true;
           if (!HS_DONE[s]) { this.hiddenStats(s, phase, hs); HS_DONE[s] = 1; }
-          const pp = hs[s * 2 + 1];
-          v = hs[s * 2] + (pp ? pp * pv[s * 90 + i] : 0);
+          const pp = hs[s * 3 + 1], ep = hs[s * 3 + 2];
+          v = hs[s * 3] + (pp ? pp * pv[s * 90 + i] : 0);
+          if (eLat && ep) v += ep * this.eAdj[s * 90 + i];
           if (fw.hiddenAdj) v = this.hiddenAdjusted(i, s, kind, v, phase);
         } else {
           if (kind === K) { if (s === 0) kR = i; else kB = i; continue; }
           if (kind === H) { if (s === 0) HORSES_R[nhR++] = i; else HORSES_B[nhB++] = i; }
-          v = kind === P ? pv[s * 90 + i] : simple && kind !== A ? simple[kind] : this.typeValue(kind, s, i, phase);
+          v = kind === P ? pvr[s * 90 + i] : simple && kind !== A && !(eLat && kind === E) ? simple[kind] : this.typeValue(kind, s, i, phase);
         }
         mat += s === side ? v : -v;
       }
@@ -735,7 +767,8 @@ JieqiBots.module(function (root) {
           for (let i = 0; i < 90; i++) {
             const c = b[i];
             if (!(c & HID)) continue;
-            if (c < BLK) { if (this.trapped(i, attB)) trapR++; } else if (this.trapped(i, attR)) trapB++;
+            const rc = (c & 7) === R || (c & 7) === C;
+            if (c < BLK) { if (this.trapped(i, attB)) { trapR++; if (rc) rcR++; } } else if (this.trapped(i, attR)) { trapB++; if (rc) rcB++; }
           }
         }
         const checkR = kR < 0 || attB[kR] === 1, checkB = kB < 0 || attR[kB] === 1;
@@ -745,7 +778,10 @@ JieqiBots.module(function (root) {
           if (red ? checkB : checkR) score += w.check;
           if (red ? checkR : checkB) score -= w.check;
         }
-        if (w.hiddenTrapped) score += w.hiddenTrapped * (red ? trapB - trapR : trapR - trapB);
+        if (w.hiddenTrapped) {
+          if (!fw.trapW) score += w.hiddenTrapped * (red ? trapB - trapR : trapR - trapB);
+          else score += this.trapTerm(phase, red ? trapB : trapR, red ? rcB : rcR, red ? trapR : trapB, red ? rcR : rcB, side ^ 1, side);
+        }
       }
       if (fw.kingSafety) {
         const opp = side ^ 1;
@@ -767,7 +803,44 @@ JieqiBots.module(function (root) {
         }
         score += s;
       }
+      if (fw.brc && phase !== 2) {                       // step 21 "pháo đáy" (eval.js backRankCannonScore)
+        this.backRankCannons(side, BRC_S);
+        this.backRankCannons(side ^ 1, BRC_O);
+        score += w.backRankCannon * (BRC_S[0] - BRC_O[0]) + w.backRankCannonHit * (BRC_S[1] - BRC_O[1]);
+      }
       return score;
+    }
+
+    /** eval.js trapTerm (weighted branch). o / s: sides of the two counts (for their hidden expected values). */
+    trapTerm(phase, tO, rcO, tS, rcS, o, s) {
+      const w = this.fw.w;
+      let a = tO + (w.trappedRoleRC - 1) * rcO, b = tS + (w.trappedRoleRC - 1) * rcS;
+      if (w.trappedValueRef > 0) {
+        if (a) { if (!HS_DONE[o]) { this.hiddenStats(o, phase, HS); HS_DONE[o] = 1; } a *= (HS[o * 3] + HS[o * 3 + 1] * w.P.home) / w.trappedValueRef; }
+        if (b) { if (!HS_DONE[s]) { this.hiddenStats(s, phase, HS); HS_DONE[s] = 1; } b *= (HS[s * 3] + HS[s * 3 + 1] * w.P.home) / w.trappedValueRef; }
+      }
+      return (phase === 2 ? w.hiddenTrapped * w.trappedEndFactor : w.hiddenTrapped) * (a - b);
+    }
+
+    /** eval.js backRankCannons: side s's revealed Cannons on its back rank → out[0] count, out[1] enemy hidden pieces hit. */
+    backRankCannons(s, out) {
+      out[0] = out[1] = 0;
+      const b = this.b, y = s === 0 ? 9 : 0, want = (s << 4) | C;
+      for (let x = 0; x < 9; x++) {
+        const i = y * 9 + x;
+        if (b[i] !== want) continue;
+        out[0]++;
+        for (let d = 0; d < 4; d++) {
+          const list = RAY[i * 4 + d];
+          let k = 0;
+          while (k < list.length && !b[list[k]]) k++;
+          for (k++; k < list.length; k++) {
+            const q = b[list[k]];
+            if (q) { if ((q & HID) && (q >> 4) !== s) out[1]++; break; }
+          }
+        }
+      }
+      return out;
     }
 
     /** eval.js hiddenAdjusted (step 19) for the hidden piece of side s / role kind on square i, expected value tb. */
@@ -901,7 +974,8 @@ JieqiBots.module(function (root) {
       return n;
     }
   }
-  const HS = new Float64Array(4), HS_DONE = new Uint8Array(2);
+  const HS = new Float64Array(6), HS_DONE = new Uint8Array(2);
+  const BRC_S = new Int8Array(2), BRC_O = new Int8Array(2);
   const CF_S = new Int8Array(3), CF_O = new Int8Array(3);
   const HORSES_R = new Int16Array(16), HORSES_B = new Int16Array(16);
 

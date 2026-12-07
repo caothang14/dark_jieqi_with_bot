@@ -14,7 +14,9 @@ JieqiBots.module(function (root) {
 
   const DEFAULT_WEIGHTS = {
     // Pawn: own palace centre (blocks the King) / not crossed / crossed the river / bottomed out (opponent's last rank)
-    P: { palaceCenter: -1, home: 1, crossed: 2, bottom: 0.5 },
+    P: { palaceCenter: -1, home: 1, crossed: 2, bottom: 0.5,
+         palace: 0 },     // step 21: added to a REVEALED Pawn on another square of its own palace (it blocks the King and
+                          // the Advisor/Elephant reveals – book "tốt tâm là điểm yếu chết người"). 0 = off
     E: 1,                                              // Elephant
     A: { single: 2, paired: 3 },                       // Advisor; "paired" = 2 Advisors diagonally adjacent, protecting each other
     H: { opening: 3, middlegame: 4, endgame: 5 },      // Horse
@@ -60,6 +62,16 @@ JieqiBots.module(function (root) {
     advisorBlocked2: 0,       //   − this when the blocker can leave at once / needs another piece to move first /
     advisorBlocked3: 0,       //   needs more (expected value − malus, at least advisorBlockedFloor)
     advisorBlockedFloor: 0.5,
+    // step 21 (book "Bí quyết trở thành cao thủ cờ úp", user 2026-12-04; all neutral by default):
+    trappedEndFactor: 1,      // hiddenTrapped × this in the endgame (trapped strong pieces decide the endgame)
+    trappedRoleRC: 1,         // a trapped hidden Rook / Cannon-square piece counts this many times
+    trappedValueRef: 0,       // > 0: trapped pieces of a side × (expected value of its hidden pieces / this)
+    eLatticeKing: 0,          // revealed Elephant on the lattice that reaches the enemy King's start square and both enemy
+                              // Rook corners ("tượng chiếu tướng", 13 squares)
+    eLatticePalace: 0,        // … on the lattice through the enemy palace centre ("tượng soi tâm", 13 squares)
+    eLatticeWeak: 0,          // − this on an odd-file lattice (10 squares, "tượng méo")
+    backRankCannon: 0,        // our revealed Cannon on our own back rank ("pháo đáy"), opening/middlegame
+    backRankCannonHit: 0,     //   + this per enemy hidden piece that Cannon can capture
     mobility: 0.02,     // score per legal move more than the opponent
     check: 0.3,         // score when giving check
     win: 1000,          // win score (checkmate / opponent has no moves)
@@ -115,6 +127,23 @@ JieqiBots.module(function (root) {
   const crossedRiver = (side, y) => (side === 'r' ? y <= 4 : y >= 5);
   const atBottom = (side, y) => (side === 'r' ? y === 0 : y === 9);
 
+  /**
+   * Step 21: Elephant lattices (an Elephant never leaves the lattice of the square it was revealed on). Even files:
+   * lattice "c = 0" through the enemy King's start square and Rook corners ("tượng chiếu tướng") or through the enemy
+   * palace centre ("tượng soi tâm"), 13 squares each; "c = 1" ordinary (12); odd files weak ("tượng méo", 10).
+   */
+  function elephantLattice(side, x, y, w) {
+    if (x & 1) return -w.eLatticeWeak;
+    if ((((x >> 1) + (y >> 1)) & 1) !== 0) return 0;
+    return ((y & 1) === 0) === (side === 'r') ? w.eLatticeKing : w.eLatticePalace;
+  }
+  const eLatOn = (w) => !!(w.eLatticeKing || w.eLatticePalace || w.eLatticeWeak);
+  /** Step 21: extra value of a REVEALED Pawn of `side` on (x, y) – P.palace on its own palace except the centre. */
+  function pawnPalaceAdj(side, x, y, w) {
+    if (!w.P.palace || x < 3 || x > 5 || (side === 'r' ? y < 7 : y > 2) || (x === 4 && y === (side === 'r' ? 8 : 1))) return 0;
+    return w.P.palace;
+  }
+
   /** A (revealed) Advisor of `side` diagonally adjacent to `sq` – excluding `sq` itself. */
   function hasPairedAdvisor(state, J, sq, side) {
     const x = J.X(sq), y = J.Y(sq);
@@ -136,7 +165,10 @@ JieqiBots.module(function (root) {
         if (isPalaceCenter(side, x, y)) return w.P.palaceCenter;
         if (atBottom(side, y)) return w.P.bottom;
         return crossedRiver(side, y) ? w.P.crossed : w.P.home;
-      case 'E': return w.E + (w.crossedAE && crossedRiver(side, y) ? w.crossedAE : 0);
+      case 'E': {
+        const v = w.E + (w.crossedAE && crossedRiver(side, y) ? w.crossedAE : 0);
+        return eLatOn(w) ? v + elephantLattice(side, x, y, w) : v;
+      }
       case 'A': return (hasPairedAdvisor(state, J, sq, side) ? w.A.paired : w.A.single)
         + (w.crossedAE && crossedRiver(side, y) ? w.crossedAE : 0);
       case 'H': return w.H[phase];
@@ -150,7 +182,10 @@ JieqiBots.module(function (root) {
   function pieceValue(state, J, sq, w = DEFAULT_WEIGHTS, phase = gamePhase(state, w)) {
     const p = state.board[sq];
     if (!p) return 0;
-    if (!p.hidden) return typeValueAt(state, J, p.type, p.side, sq, phase, w);
+    if (!p.hidden) {
+      const v = typeValueAt(state, J, p.type, p.side, sq, phase, w);
+      return p.type === 'P' && w.P.palace ? v + pawnPalaceAdj(p.side, J.X(sq), J.Y(sq), w) : v;
+    }
     // Note: a hidden piece revealed as an Advisor counts as a single Advisor (pairing unknown)
     let ev = 0;
     for (const [t, prob] of Object.entries(J.revealProbabilities(state, p.side))) {
@@ -240,8 +275,62 @@ JieqiBots.module(function (root) {
 
   /** Hidden pieces of `side` that have moves, but every target square is attacked by the opponent ("bị cấm"). */
   const trappedHidden = (state, J, side) => J.countTrappedHidden(state, side);
-  const controlScore = (state, J, side, w) => (w.hiddenTrapped
-    ? w.hiddenTrapped * (trappedHidden(state, J, J.opp(side)) - trappedHidden(state, J, side)) : 0);
+  const controlScore = (state, J, side, w, phase = gamePhase(state, w)) => {
+    if (!w.hiddenTrapped) return 0;
+    if (!J.scanPosition) return w.hiddenTrapped * (trappedHidden(state, J, J.opp(side)) - trappedHidden(state, J, side));
+    const sc = J.scanPosition(state, {}), red = side === 'r', opp = J.opp(side);
+    const hs = { r: null, b: null };
+    const get = (s) => hs[s] || (hs[s] = hiddenStats(state, J, s, phase, w));
+    return trapTerm(w, phase, red ? sc.trapB : sc.trapR, red ? sc.trapRCB : sc.trapRCR, red ? sc.trapR : sc.trapB,
+      red ? sc.trapRCR : sc.trapRCB, () => get(opp), () => get(side));
+  };
+  const trapWeighted = (w) => w.trappedEndFactor !== 1 || w.trappedRoleRC !== 1 || w.trappedValueRef > 0;
+  /**
+   * hiddenTrapped term (positive = good for the side whose opponent has tO trapped pieces). Step 21: trapped hidden
+   * Rook/Cannon-square pieces count trappedRoleRC times, a side's count is scaled by the expected value of its hidden
+   * pieces / trappedValueRef, and the weight is × trappedEndFactor in the endgame. hsO/hsS: () => hiddenStats.
+   */
+  function trapTerm(w, phase, tO, rcO, tS, rcS, hsO, hsS) {
+    if (!trapWeighted(w)) return w.hiddenTrapped * (tO - tS);
+    let a = tO + (w.trappedRoleRC - 1) * rcO, b = tS + (w.trappedRoleRC - 1) * rcS;
+    if (w.trappedValueRef > 0) {
+      if (a) { const h = hsO(); a *= (h.base + h.pawnProb * w.P.home) / w.trappedValueRef; }
+      if (b) { const h = hsS(); b *= (h.base + h.pawnProb * w.P.home) / w.trappedValueRef; }
+    }
+    return (phase === 'endgame' ? w.hiddenTrapped * w.trappedEndFactor : w.hiddenTrapped) * (a - b);
+  }
+
+  /**
+   * Step 21 "pháo đáy": `side`'s revealed Cannons on its own back rank → out[0] = how many, out[1] = enemy hidden
+   * pieces they can capture (one screen, any direction).
+   */
+  function backRankCannons(board, J, side, out) {
+    out[0] = out[1] = 0;
+    const y = backRank(side);
+    for (let x = 0; x < 9; x++) {
+      const c = board[J.idx(x, y)];
+      if (!c || c.side !== side || c.hidden || c.type !== 'C') continue;
+      out[0]++;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        let nx = x + dx, ny = y + dy, screen = false;
+        for (; nx >= 0 && nx < 9 && ny >= 0 && ny < 10; nx += dx, ny += dy) {
+          const q = board[J.idx(nx, ny)];
+          if (!q) continue;
+          if (!screen) { screen = true; continue; }
+          if (q.hidden && q.side !== side) out[1]++;
+          break;
+        }
+      }
+    }
+    return out;
+  }
+  const BRC_S = [0, 0], BRC_O = [0, 0];
+  function backRankCannonScore(state, J, side, w, phase) {
+    if (phase === 'endgame') return 0;
+    backRankCannons(state.board, J, side, BRC_S);
+    backRankCannons(state.board, J, J.opp(side), BRC_O);
+    return w.backRankCannon * (BRC_S[0] - BRC_O[0]) + w.backRankCannonHit * (BRC_S[1] - BRC_O[1]);
+  }
 
   /** Squares in the opponent's half that the revealed Horses of `side` can jump to (legs not blocked). */
   function horseReach(state, J, side) {
@@ -464,7 +553,8 @@ JieqiBots.module(function (root) {
     let chk = 0;
     if (w.check && J.isInCheck(state, opp)) chk += w.check;
     if (w.check && J.isInCheck(state, side)) chk -= w.check;
-    const ctl = controlScore(state, J, side, w) + horseScore(state, J, side, w) + kingSafetyScore(state, J, side, w, phase);
+    const ctl = controlScore(state, J, side, w, phase) + horseScore(state, J, side, w) + kingSafetyScore(state, J, side, w, phase)
+      + (w.backRankCannon || w.backRankCannonHit ? backRankCannonScore(state, J, side, w, phase) : 0);
     const score = mat + mob + chk + ctl;
     return { score, terminal: false, phase, material: mat, mobility: mob, check: chk, control: ctl, pieces };
   }
@@ -473,12 +563,13 @@ JieqiBots.module(function (root) {
   /** Value of a hidden piece of `side` = base + pawnProb * (Pawn value on that square). */
   function hiddenStats(state, J, side, phase, w) {
     const probs = J.revealProbabilities(state, side);
-    let base = w.hiddenBonus, pawnProb = 0;
+    let base = w.hiddenBonus, pawnProb = 0, eProb = 0;
     for (const t in probs) {
       if (t === 'P') pawnProb = probs[t];
       else base += probs[t] * (t === 'A' ? w.A.single : t === 'E' ? w.E : w[t][phase]);
+      if (t === 'E') eProb = probs[t];
     }
-    return { base, pawnProb };
+    return { base, pawnProb, eProb };
   }
 
   const SCAN = {};
@@ -491,7 +582,7 @@ JieqiBots.module(function (root) {
     let mat = 0;
     const board = state.board;
     const pre = PRE; pre.kR = -1; pre.kB = -1; pre.hR.length = 0; pre.hB.length = 0;
-    const adj = hiddenAdjOn(w);
+    const adj = hiddenAdjOn(w), eLat = eLatOn(w);
     for (let i = 0; i < board.length; i++) {
       const p = board[i];
       if (!p) continue;
@@ -500,11 +591,13 @@ JieqiBots.module(function (root) {
       let v;
       if (p.hidden) {
         const h = hs[p.side] || (hs[p.side] = hiddenStats(state, J, p.side, phase, w));
-        v = h.base + (h.pawnProb ? h.pawnProb * typeValueAt(state, J, 'P', p.side, i, phase, w) : 0)
-          - (w.development ? developmentPenalty(p, i % 9, w) : 0);
+        v = h.base + (h.pawnProb ? h.pawnProb * typeValueAt(state, J, 'P', p.side, i, phase, w) : 0);
+        if (eLat && h.eProb) v += h.eProb * elephantLattice(p.side, i % 9, (i / 9) | 0, w);   // step 21
+        if (w.development) v -= developmentPenalty(p, i % 9, w);
         if (adj) v = hiddenAdjusted(board, J, i, p, v, phase, w);
       } else {
         v = typeValueAt(state, J, p.type, p.side, i, phase, w);
+        if (p.type === 'P' && w.P.palace) v += pawnPalaceAdj(p.side, i % 9, (i / 9) | 0, w);   // step 21
       }
       mat += p.side === side ? v : -v;
     }
@@ -519,20 +612,25 @@ JieqiBots.module(function (root) {
         if (red ? sc.checkB : sc.checkR) score += w.check;
         if (red ? sc.checkR : sc.checkB) score -= w.check;
       }
-      if (w.hiddenTrapped) score += w.hiddenTrapped * (red ? sc.trapB - sc.trapR : sc.trapR - sc.trapB);
+      if (w.hiddenTrapped) {
+        score += trapTerm(w, phase, red ? sc.trapB : sc.trapR, red ? sc.trapRCB : sc.trapRCR, red ? sc.trapR : sc.trapB,
+          red ? sc.trapRCR : sc.trapRCB, () => hs[opp] || (hs[opp] = hiddenStats(state, J, opp, phase, w)),
+          () => hs[side] || (hs[side] = hiddenStats(state, J, side, phase, w)));
+      }
     } else {
       if (w.mobility) score += w.mobility * (mobilityCount(state, J, side) - mobilityCount(state, J, opp));
       if (w.check) {
         if (J.isInCheck(state, opp)) score += w.check;
         if (J.isInCheck(state, side)) score -= w.check;
       }
-      if (w.hiddenTrapped) score += controlScore(state, J, side, w);
+      if (w.hiddenTrapped) score += controlScore(state, J, side, w, phase);
     }
     if (w.horseReach) score += horseScore(state, J, side, w);
     if (w.horseCheckThreat || w.cannonFacingKing || w.cannonEmptyFile || w.centralCannon || w.bottomCannon
         || w.cannonFacingKingAway || w.cannonFile2 || w.palaceCenterControlled) {
       score += kingSafetyScore(state, J, side, w, phase, pre);
     }
+    if (w.backRankCannon || w.backRankCannonHit) score += backRankCannonScore(state, J, side, w, phase);   // step 21
     return score;
   }
 
@@ -540,6 +638,7 @@ JieqiBots.module(function (root) {
   lib.eval = {
     DEFAULT_WEIGHTS, resolveWeights, gamePhase, piecesOnBoard,
     typeValueAt, pieceValue, material, evaluate, explain, trappedHidden, horseReach, hiddenAdjusted, hiddenAdjOn,
+    elephantLattice, pawnPalaceAdj, backRankCannons, trapTerm,
     horseCheckThreats, horseCheckThreatsSlow, cannonsFacingKing, cannonsEmptyFile, centralCannons, bottomCannonControl, cannonScreens,
   };
 });

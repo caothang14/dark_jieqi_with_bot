@@ -218,3 +218,11 @@ button.danger { background: #a32a1f; }
 .log-head h2 { margin: 12px 0 8px; }
 button.mini { flex: 0 0 auto; padding: 4px 10px; font-size: 13px; }
 .review #revAuto.playing { background: var(--accent); color: #fff; }
+
+/* ---------- Local engine error popup ---------- */
+.popup { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: grid; place-items: center; z-index: 50; }
+.popup[hidden] { display: none; }
+.popup-box { background: var(--panel); border-radius: 10px; padding: 18px 20px; max-width: min(90vw, 420px); box-shadow: 0 8px 30px rgba(0, 0, 0, .3); }
+.popup-title { font-weight: 700; margin: 0 0 8px; }
+.popup-box p { font-size: 14px; }
+.popup-box button { width: 100%; margin-top: 6px; }

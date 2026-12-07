@@ -212,6 +212,7 @@ JieqiBots.module(function (root) {
       const b = pos.b;
       let n = 0;
       for (let i = 0; i < 90; i++) { const c = b[i]; if (c && (c & HID) && (c >> 4) === BOT) n++; }
+      if (p.hiddenKeepMode === 'lost') n -= pos.poolTotal(BOT);           // step 22: only captured hidden pieces count
       return (pos.turn === BOT ? 1 : -1) * p.hiddenKeepBonus * (n - keepBase);
     }
 

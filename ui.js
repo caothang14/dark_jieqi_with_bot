@@ -407,6 +407,7 @@
   }
 
   function importLog() {
+    endEngineGame();
     let r;
     try {
       r = L.replay($('importText').value);
@@ -456,6 +457,7 @@
     pendingConfirm = null;
     selected = -1;
     clock.stop();
+    endEngineGame();
     render();
   }
 
@@ -543,7 +545,108 @@
       side, ply: current().ply, random: Math.random, now: () => performance.now(),
       timeBudgetMs: budget, deadline: t + budget, clock: clk,
       history: history.slice(1).map((h) => ({ from: h.lastMove.from, to: h.lastMove.to })),
+      // the engine bot: earlier boards of the current chain (no capture / reveal since), oldest first – repetitions
+      boards: playerSpec(side) === ENGINE_ID ? chainBoards() : undefined,
     };
+  }
+
+  // ---------- Local engine (engine-coup, a Rust program the user runs on this computer) ----------
+  // When http://127.0.0.1:5000/health answers at page load, "Bot Engine" is added to the bot lists; its moves come
+  // from POST /move. A failed request is retried 3 times; a timeout or 3 failed retries → popup, then the game goes
+  // on with the default bot (DEFAULT_BOT, "Bot đọc từ sách").
+  const ENGINE_URL = 'http://127.0.0.1:5000';
+  const ENGINE_ID = 'engine';
+  const ENGINE_MAX_MS = 10000;
+  const ENGINE_RETRIES = 3;
+  let engineAbort = null;           // AbortController of the request in flight
+  // the engine keeps its table ("bảng nhớ") for the whole game under this id; POST /end frees it when the game ends
+  let engineGameId = null;
+  function engineGame() {
+    if (!engineGameId) engineGameId = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    return engineGameId;
+  }
+  function endEngineGame() {
+    if (!engineGameId) return;
+    const body = JSON.stringify({ gameId: engineGameId });
+    engineGameId = null;
+    fetch(`${ENGINE_URL}/end`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+  }
+  const encodeBoard = (st) => st.board.map((p) => (!p ? '.' : p.hidden ? (p.side === 'r' ? 'X' : 'x')
+    : (p.side === 'r' ? p.type : p.type.toLowerCase()))).join('');
+  function chainBoards() {
+    const out = [];
+    for (let i = history.length - 1; i > 0; i--) {
+      const m = history[i].lastMove;
+      if (m.captured || m.wasHidden) break;
+      out.unshift(encodeBoard(history[i - 1]));
+    }
+    return out;
+  }
+  const engineError = (msg) => Object.assign(new Error(msg), { engineFailed: true });
+  const cancelledError = () => Object.assign(new Error('cancelled'), { cancelled: true });
+
+  async function engineChooseMove(state, J2, ctx) {
+    // with a clock: a share of the remaining time (never more than 10 s); untimed: 10 s
+    const timeMs = Math.round(Math.min(ENGINE_MAX_MS, Bots.suggestBudget(ctx.clock, ENGINE_MAX_MS)));
+    const body = JSON.stringify({ board: encodeBoard(state), turn: state.turn, pools: state.pools,
+      quiet: state.quietPlies || 0, history: ctx.boards || [], timeMs, gameId: engineGame() });
+    let lastErr = '';
+    for (let attempt = 0; attempt <= ENGINE_RETRIES; attempt++) {
+      const ctrl = new AbortController();
+      engineAbort = ctrl;
+      const timer = setTimeout(() => ctrl.abort('timeout'), timeMs + 5000);
+      try {
+        const res = await fetch(`${ENGINE_URL}/move`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ctrl.signal });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.move) {
+          return { move: { from: data.move.from, to: data.move.to }, info: { score: Math.round(data.score * 100) / 100, depth: data.depth, nodes: data.nodes } };
+        }
+        lastErr = data.error || `HTTP ${res.status}`;
+      } catch (err) {
+        if (ctrl.signal.aborted && ctrl.signal.reason === 'cancel') throw cancelledError();
+        if (ctrl.signal.aborted) throw engineError('Engine không trả lời kịp (quá thời gian chờ).');
+        lastErr = err instanceof TypeError ? `không kết nối được tới ${ENGINE_URL}` : (err && err.message) || String(err);
+      } finally {
+        clearTimeout(timer);
+        if (engineAbort === ctrl) engineAbort = null;
+      }
+    }
+    throw engineError(`Engine vẫn báo lỗi sau ${ENGINE_RETRIES} lần thử lại (${lastErr}).`);
+  }
+
+  async function detectEngine() {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 1500);
+      const res = await fetch(`${ENGINE_URL}/health`, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok || !(await res.json()).ok) return false;
+    } catch (e) { return false; }
+    const level4 = Bots.resolve('level-4');
+    Bots.register({
+      id: ENGINE_ID, name: 'Bot Engine (máy local)',
+      description: 'Nước đi do engine Rust chạy trên máy này tính (engine-coup, cổng 5000), tối đa khoảng 10 giây mỗi nước.',
+      chooseMove: engineChooseMove,
+      acceptDraw: (st, J2, c) => level4.acceptDraw(st, J2, c),
+    });
+    return true;
+  }
+
+  /** The engine failed: pause the game, tell the user; OK → the default bot takes over that side. */
+  function engineFailed(side, message) {
+    paused = true;
+    clock.pause();
+    $('enginePopupText').textContent = `${message} Bấm OK để chuyển sang ${Bots.get(DEFAULT_BOT).name} và chơi tiếp.`;
+    $('enginePopup').hidden = false;
+    $('enginePopupOk').onclick = () => {
+      $('enginePopup').hidden = true;
+      if (settings.mode === 'computer') { settings.computerBot = DEFAULT_BOT; $('computerBot').value = DEFAULT_BOT; saveSettings(); }
+      for (const sd of ['r', 'b']) if (playerSpec(sd) === ENGINE_ID) $(sd === 'r' ? 'playerR' : 'playerB').value = DEFAULT_BOT;
+      paused = false;
+      clock.resume();
+      onPlayersChange();
+    };
+    render();
   }
 
   // ---------- Interaction ----------
@@ -586,7 +689,7 @@
     history.push(next);
     botInfos[history.length - 1] = info;
     clockSnaps.push(clock.snapshot());
-    if (next.result) clock.stop();
+    if (next.result) { clock.stop(); endEngineGame(); }
     selected = -1;
     warnRepetition(next);
     render();
@@ -623,6 +726,7 @@
     } catch (err) {
       if (my !== thinkId || (err && err.cancelled)) return;
       botThinking = false;
+      if (err && err.engineFailed) { engineFailed(side, err.message); return; }
       console.error('Bot error:', err);
       endGame({ winner: J.opp(side), reason: 'bot-error' });
       toast(`${bot.name} bị lỗi: ${err.message}`);
@@ -634,11 +738,13 @@
     if (!botThinking) return;
     thinkId++;
     botThinking = false;
+    if (engineAbort) engineAbort.abort('cancel');
     if (botHost) botHost.cancel();
   }
 
   function newGame() {
     cancelBot();
+    endEngineGame();
     applyMode(true);
     createClock();
     history = [newState()];
@@ -691,7 +797,9 @@
   // ---------- Game mode: play vs computer / two players / custom ----------
   const SETTINGS_KEY = 'cotuong-up.settings';
   // firstMove: 'normal' | 'back' ("đi tiên nước dưới": the first move of the game may not open a hidden Pawn)
-  const settings = { mode: 'computer', humanSide: 'r', firstMove: 'normal', computerBot: 'level-4' };
+  // default bot of "Đấu với máy" (user, 2026-12-07: "Bot đọc từ sách"; before: level-4 "Bot Cải tiến 1")
+  const DEFAULT_BOT = Bots.get('level-4-book') ? 'level-4-book' : 'level-4';
+  const settings = { mode: 'computer', humanSide: 'r', firstMove: 'normal', computerBot: DEFAULT_BOT };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}); } catch (e) { /* no storage */ }
   const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* ignore */ } };
   function newState() { return J.createGame({ rules: { firstMoveBack: settings.firstMove === 'back' } }); }
@@ -703,9 +811,10 @@
     else $('firstNote').hidden = false;
   });
   // "Đấu với máy": pick one of these bots (all with the step-15 CPU budget; other bots: "Tuỳ chỉnh" tab)
-  const COMPUTER_BOTS = ['level-4-v16', 'level-4', 'level-4-full'].filter((id) => Bots.get(id));
+  const COMPUTER_BOTS = ['level-4-v16', 'level-4', 'level-4-full', 'level-4-book'].filter((id) => Bots.get(id));
   if (!COMPUTER_BOTS.length) COMPUTER_BOTS.push('search');
-  if (!COMPUTER_BOTS.includes(settings.computerBot)) settings.computerBot = COMPUTER_BOTS.includes('level-4') ? 'level-4' : COMPUTER_BOTS[0];
+  const wantEngine = settings.computerBot === ENGINE_ID;   // the engine is only known after detectEngine()
+  if (!COMPUTER_BOTS.includes(settings.computerBot)) settings.computerBot = COMPUTER_BOTS.includes(DEFAULT_BOT) ? DEFAULT_BOT : COMPUTER_BOTS[0];
   const computerBot = () => settings.computerBot;
   for (const id of COMPUTER_BOTS) {
     const o = document.createElement('option');
@@ -840,4 +949,20 @@
 
   drawGrid();
   newGame();
+  // local engine (engine-coup on port 5000): offered only if it answers now
+  detectEngine().then((ok) => {
+    if (!ok) return;
+    COMPUTER_BOTS.push(ENGINE_ID);
+    const bot = Bots.get(ENGINE_ID);
+    for (const id of ['computerBot', 'playerR', 'playerB']) {
+      const o = document.createElement('option');
+      o.value = ENGINE_ID; o.textContent = bot.name; o.title = bot.description;
+      $(id).appendChild(o);
+    }
+    if (wantEngine) {
+      settings.computerBot = ENGINE_ID;
+      $('computerBot').value = ENGINE_ID;
+      if (!gameStarted()) onModeChange(); else $('modeNote').hidden = false;
+    }
+  });
 })();

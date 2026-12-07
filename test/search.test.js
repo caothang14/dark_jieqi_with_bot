@@ -450,7 +450,9 @@ test('step 16: the same revealed piece moving again (0.3, third time 0.6); A/E w
 
 test('step 16 eval: pháo đầu away from home, pháo đầu xa (2 between), palace centre controlled', () => {
   const E = bots.lib.eval;
-  const w = E.resolveWeights(bots.get('search').params), w0 = E.resolveWeights(bots.get('search-v11').params);
+  // w0 = the same weights with the two step-16 terms off (later steps' terms, e.g. step 21 P.palace, cancel out)
+  const w = E.resolveWeights(bots.get('search').params);
+  const w0 = E.resolveWeights({ ...bots.get('search').params, cannonFile2: 0, palaceCenterControlled: 0 });
   // Red Cannon e2 (4,7) on Black King's file e9 (4,0) with 2 pieces between (Black Pawns e6, e7)
   const s = board([[4, 0, 'b', 'K'], [3, 9, 'r', 'K'], [4, 7, 'r', 'C'], [4, 3, 'b', 'P'], [4, 2, 'b', 'P']], 'r');
   assert.strictEqual(E.cannonScreens(s, J, 'b', J.idx(4, 0)), 2);
@@ -503,6 +505,103 @@ test('step 17: game 2026-11-19 move 18 – one Rook on the f-file is no danger, 
   assert.strictEqual(old('f9→e8').pen, -1, 'the old rule 6 gave it +1');
   const r = await bots.resolve('search:depth=4').chooseMove(J.viewFor(s, 'b'), J, { ...ctx('b'), history });
   assert.notStrictEqual(name(r.move), 'f9→e8');
+});
+
+// ── step 21 (book "Bí quyết trở thành cao thủ cờ úp", user 2026-12-04) ──
+test('step 21 eval: Pawns in the own palace, Elephant lattices, trapped pieces by role/value/phase, pháo đáy', () => {
+  const E = bots.lib.eval, W = E.resolveWeights(bots.get('search-book').params);
+  const W0 = E.resolveWeights(bots.get('search').params);
+  const { Position } = bots.lib.fastpos;
+  // own revealed Pawn on d8 (inside the palace): 1 − 1 = 0; palace centre unchanged (−1); outside the palace 1
+  const s = board([[4, 0, 'b', 'K'], [4, 9, 'r', 'K'], [3, 8, 'r', 'P'], [4, 8, 'r', 'P'], [3, 6, 'r', 'P']]);
+  close(E.pieceValue(s, J, J.idx(3, 8), W), 0);
+  close(E.pieceValue(s, J, J.idx(4, 8), W), -1);
+  close(E.pieceValue(s, J, J.idx(3, 6), W), 1);
+  close(E.pieceValue(s, J, J.idx(3, 8), W0), 1);
+  // Elephant lattices (Red): c4 = (2,6) reaches e0 / a0 / i0 ("chiếu tướng"), c2 = (2,7) reaches e1 ("soi tâm"),
+  // c0 = (2,9) ordinary, b2 = (1,7) odd file ("méo"); Black mirrored
+  close(E.elephantLattice('r', 2, 6, W), 0.5);
+  close(E.elephantLattice('r', 2, 7, W), 0.5);
+  close(E.elephantLattice('r', 2, 9, W), 0);
+  close(E.elephantLattice('r', 1, 7, W), -0.3);
+  close(E.elephantLattice('b', 4, 8, W), 0.5);      // e1 for Black = Red's palace centre
+  close(E.elephantLattice('b', 0, 9, W), 0.5);      // Red's Rook corner a0 … on Black's "chiếu tướng" lattice? (4,9)
+  close(E.elephantLattice('b', 2, 0, W), 0);
+  // trapped: endgame × 2, a Rook/Cannon-square piece × 1.5, × expected value / 3
+  const hs = () => ({ base: 3, pawnProb: 0 });
+  close(E.trapTerm(W, 'endgame', 1, 1, 0, 0, hs, hs), 0.3 * 2 * 1.5);
+  close(E.trapTerm(W, 'opening', 2, 0, 1, 0, () => ({ base: 4.5, pawnProb: 0 }), hs), 0.3 * (3 - 1));
+  close(E.trapTerm(W0, 'endgame', 2, 1, 1, 1, hs, hs), 0.3);
+  // pháo đáy: Red Cannon a0 = (0,9), screen a3 = (0,6), Black hidden piece on a6 = (0,3)
+  const t = board([[4, 0, 'b', 'K'], [4, 9, 'r', 'K'], [0, 9, 'r', 'C'], [0, 6, 'r', 'P'], [1, 3, 'b', 'P']]);
+  t.board[J.idx(0, 3)] = { side: 'b', hidden: true, role: 'P', type: null };
+  t.pools = { r: {}, b: { P: 1 } };
+  assert.deepStrictEqual(E.backRankCannons(t.board, J, 'r', [0, 0]), [1, 1]);
+  // the fast position gives the same (bit-identical) scores on these positions
+  t.board[J.idx(2, 6)] = { side: 'r', type: 'E', hidden: false, role: 'E' };
+  t.board[J.idx(3, 8)] = { side: 'r', type: 'P', hidden: false, role: 'P' };
+  for (const st of [s, t]) {
+    for (const side of [0, 1]) assert.strictEqual(new Position(J, st, W).evaluate(side), E.evaluate(st, J, side ? 'b' : 'r', W));
+  }
+});
+
+test('step 21 root: "chiết quân" penalty by outcome, hidden-for-hidden Cannon swap once we are developed', async () => {
+  const st = J.createGame({ seed: 3 });
+  // b2 → b6 (hidden Cannon into the enemy Pawn row): old 1 × P(A/E/P) = 9/15, new P 0.5 + H 1 + E 1 → 13/30
+  const pen = async (spec, s, mv) => (await rootOf(`${spec}:depth=1,revealTopKRoot=0`, s, [])).find(mv).pen;
+  const d = await pen('search-book', st, 'b2→b6') - await pen('search', st, 'b2→b6');
+  assert.ok(Math.abs(d - (13 / 30 - 9 / 15)) < 1e-5, `${d}`);                // pen is rounded to 6 digits
+  // Red has a revealed Cannon and Horse (no Rook), its pool is much weaker: the raid b2xb9 is a swap, no penalty
+  const s = J.createGame({ seed: 3 });
+  s.board[J.idx(0, 6)] = { side: 'r', type: 'H', hidden: false, role: 'H' };
+  s.board[J.idx(8, 6)] = { side: 'r', type: 'C', hidden: false, role: 'C' };
+  s.pools.r = { ...s.pools.r, H: 1, C: 1 };
+  close(await pen('search', s, 'b2→b9'), 1.5);                              // the step-7 raid malus
+  close(await pen('search-book', s, 'b2→b9'), 0);
+  // raid hole: a random game (seed 918) where Black's h7xh0 lets Red attack one more of our hidden pieces
+  const rnd = bots.seededRandom(95);
+  let g = J.createGame({ seed: 918 });
+  const ms = J.getLegalMoves(g);
+  g = J.makeMove(g, ms[Math.floor(rnd() * ms.length)]);
+  const holeRoot = async (spec) => (await rootOf(`${spec}${spec.includes(':') ? ',' : ':'}depth=1,revealTopKRoot=0`, g, [])).root
+    .find((x) => J.squareName(x.from) === 'h7' && J.squareName(x.to) === 'h0').pen;
+  close(await holeRoot('search-book') - await holeRoot('search-book:raidHoleMalus=0'), 0.25);   // (1.5 + 0.5) × 0.5 vs 1.5 × 0.5
+});
+
+// ── step 22 (user 2026-12-07) ──
+test('step 22: a raid onto a hidden piece nobody can take back is not penalised; keep bonus ignores reveals', async () => {
+  // start position without Black's a0 Rook-square piece: b2xb9 (hidden Cannon takes the hidden Horse-square piece b0)
+  // cannot be answered by a recapture
+  const s = J.createGame({ seed: 3 });
+  s.board[J.idx(0, 0)] = null;
+  s.pools.b = { ...s.pools.b, R: 1 };
+  const pen = async (spec) => (await rootOf(`${spec}:depth=1,revealTopKRoot=0`, s, [])).find('b2→b9').pen;
+  close(await pen('search-v21'), 1.5);
+  close(await pen('search'), 0);
+  // the full start position: b0 is defended by the hidden a0 piece → still penalised
+  const st = J.createGame({ seed: 3 });
+  close((await rootOf('search:depth=1,revealTopKRoot=0', st, [])).find('b2→b9').pen, 1.5);
+  // keep bonus 'lost': a quiet reveal changes nothing, losing a hidden piece costs hiddenKeepBonus
+  const lv = bots.resolve('level-4-full:depth=2,debug=true');
+  const r = await lv.chooseMove(J.viewFor(st, 'r'), J, { side: 'r', random: () => 0.5, now: () => 0, timeBudgetMs: 1e9, history: [] });
+  const old = await bots.resolve('level-4-full:depth=2,debug=true,hiddenKeepMode=board').chooseMove(J.viewFor(st, 'r'), J,
+    { side: 'r', random: () => 0.5, now: () => 0, timeBudgetMs: 1e9, history: [] });
+  // with the old count the reveal itself cost 0.3 at every leaf: its score is now at least 0.3 higher
+  const rv = (res) => res.info.root.find((x) => J.squareName(x.from) === 'a3' && J.squareName(x.to) === 'a4').score;
+  assert.ok(rv(r) - rv(old) >= 0.3 - 1e-6, `${rv(r)} vs ${rv(old)}`);
+});
+
+test('step 22: fast tree = reference tree with the keep bonus (lost mode) and the book rules', async () => {
+  for (let g = 0; g < 3; g++) {
+    const rnd = bots.seededRandom(40 + g);
+    let s = J.createGame({ seed: 60 + g });
+    for (let i = 0; i < 8 + 6 * g; i++) { const ms = J.getLegalMoves(s); s = J.makeMove(s, ms[Math.floor(rnd() * ms.length)]); }
+    const v = J.viewFor(s, s.turn);
+    const ctx = () => ({ side: s.turn, random: () => 0.5, now: () => 0, timeBudgetMs: 1e9, history: [] });
+    const a = await bots.resolve('level-4-book:depth=3').chooseMove(J.cloneState(v), J, ctx());
+    const b = await bots.resolve('level-4-book:depth=3,fast=false').chooseMove(J.cloneState(v), J, ctx());
+    assert.deepStrictEqual([a.move.from, a.move.to, a.info.score], [b.move.from, b.move.to, b.info.score], `game ${g}`);
+  }
 });
 
 (async () => {
@@ -560,7 +659,8 @@ test('predictSafetyLate: with few pieces the battery-saving bot starts the depth
 
 // ── step 19 (user, 2026-11-30): hidden pieces ──
 test('step 19 eval: hidden Rook/Cannon bonus, hidden Pawn held by a revealed Pawn = 1, hidden Advisor behind its own piece', () => {
-  const E = bots.lib.eval, W = E.resolveWeights(bots.get('search').params);
+  // step 21 terms off (the Elephant lattice changes the expected value of hidden pieces by square)
+  const E = bots.lib.eval, W = E.resolveWeights({ ...bots.get('search').params, ...bots.lib.search.STEP21_OFF });
   const sq = (n) => J.idx('abcdefghi'.indexOf(n[0]), 9 - Number(n[1]));
   let s = J.createGame({ seed: 3 });
   s = J.makeMove(s, { from: sq('a3'), to: sq('a4') }, { revealAs: 'P' });     // Red Pawn on a4 holds the hidden a6

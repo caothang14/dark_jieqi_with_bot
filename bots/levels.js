@@ -21,7 +21,7 @@ JieqiBots.module(function (root) {
       params: { depth: 2, randomness: 0.4 } },
     { level: 3, levelName: 'Khó', description: 'Tìm kiếm đầy đủ, nghĩ tối đa 0,5 giây mỗi nước.',
       params: { maxTimeMs: 500, phaseTime: { opening: 1, middlegame: 1, endgame: 1 } } },
-    { level: 4, levelName: 'Rất khó', description: 'Bot mặc định (bước 19): Xe/Pháo úp được quý hơn, quân úp bị đè/chắn bị chấm thấp, hạn chế đổi Mã/Pháo/Xe ngửa lấy quân úp, ưu tiên lật quân mới khi còn nhiều quân úp. Có giới hạn khối lượng tính mỗi nước để máy đỡ nóng.',
+    { level: 4, levelName: 'Rất khó', description: 'Bước 19: Xe/Pháo úp được quý hơn, quân úp bị đè/chắn bị chấm thấp, hạn chế đổi Mã/Pháo/Xe ngửa lấy quân úp, ưu tiên lật quân mới khi còn nhiều quân úp. Có giới hạn khối lượng tính mỗi nước để máy đỡ nóng.',
       params: { ...Bots.lib.search.ECO_PARAMS } },
   ];
 
@@ -40,5 +40,12 @@ JieqiBots.module(function (root) {
     id: 'level-4-full', name: 'Bot Cải tiến 2',
     description: 'Như Bot Cải tiến 1, thêm thưởng giữ quân úp và chỉ vật pháo úp sang mã úp khi đã ra nhiều Xe hơn – giữ quân úp kỹ hơn.',
     params: { ...Bots.lib.search.ECO_PARAMS, cannonRaidRookRule: true, hiddenKeepBonus: 0.3 },
+  });
+  // step 21 (user, 2026-12-07): Bot Cải tiến 2 (keep bonus + raid only with more Rooks) + the rules from the book
+  // "Bí quyết trở thành cao thủ cờ úp" – the default bot of "Đấu với máy"
+  Bots.variant('search', {
+    id: 'level-4-book', name: 'Bot đọc từ sách',
+    description: 'Bot mặc định. Như Bot Cải tiến 2 (giữ quân úp kỹ, chỉ vật pháo úp sang mã úp khi đã ra nhiều Xe hơn), thêm các luật từ sách "Bí quyết trở thành cao thủ cờ úp": Tốt kẹt trong cung bị chấm thấp, Tượng tính theo đường đi (chiếu tướng / soi tâm / méo), cấm được quân úp mạnh đáng giá hơn (nhất là cuối ván), pháo đáy, chiết quân, lỗ hổng sau khi vật pháo, đổi Pháo úp lấy quân úp khi đã ra đủ quân.',
+    params: { ...Bots.lib.search.ECO_PARAMS, ...Bots.lib.search.BOOK_PARAMS, cannonRaidRookRule: true, hiddenKeepBonus: 0.3 },
   });
 });

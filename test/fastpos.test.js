@@ -9,7 +9,8 @@ const { Position, HID } = bots.lib.fastpos;
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 
-const W = E.resolveWeights(bots.get('search').params);   // the search bot's weights (all its eval terms on)
+// the book bot's weights (search's eval terms + the step-21 book terms, all on)
+const W = E.resolveWeights(bots.get('search-book').params);
 const code = (m) => m.from * 90 + m.to;
 
 /** Positions from random games (random moves, random reveal outcomes), every few plies. */
