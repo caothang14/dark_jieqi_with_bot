@@ -25,11 +25,14 @@ JieqiBots.module(function (root) {
       params: { ...Bots.lib.search.ECO_PARAMS } },
   ];
 
-  // level-4 = "Bot Cải tiến 1", the default bot of "Đấu với máy"
+  // level-4 = "Bot Cải tiến 1" – removed from the bot list by the user (2026-12-08), kept hidden as the base of the other
+  // bots and as a reference (tests, arena)
   const NAMES = { 4: 'Bot Cải tiến 1' };
   for (const l of LEVELS) {
-    Bots.variant('search', { id: `level-${l.level}`, name: NAMES[l.level] || `Máy (${l.levelName})`, ...l });
+    Bots.variant('search', { id: `level-${l.level}`, name: NAMES[l.level] || `Máy (${l.levelName})`, ...l, hidden: l.level === 4 });
   }
+  // The bots of "Đấu với máy" (user, 2026-12-08): Bot tham ăn, Bot cải tiến, Bot tính sâu (default). Their
+  // characteristics are listed in CLAUDE.md "Bots of Đấu với máy" – keep that list up to date.
   // The other bots of "Đấu với máy" (user, 2026-11-30): same CPU budget as level-4, different rule sets
   Bots.variant('search', {
     id: 'level-4-v16', name: 'Bot tham ăn',
@@ -38,15 +41,25 @@ JieqiBots.module(function (root) {
     params: { ...Bots.lib.search.ECO_PARAMS, ...Bots.lib.search.STEP19_OFF, ...Bots.lib.search.STEP23_ON },
   });
   Bots.variant('search', {
-    id: 'level-4-full', name: 'Bot Cải tiến 2',
-    description: 'Như Bot Cải tiến 1, thêm thưởng giữ quân úp và chỉ vật pháo úp sang mã úp khi đã ra nhiều Xe hơn – giữ quân úp kỹ hơn.',
+    id: 'level-4-full', name: 'Bot cải tiến',   // was "Bot Cải tiến 2" (user 2026-12-08: final name later)
+    description: 'Giữ quân úp kỹ (tránh để mất quân úp), chỉ vật pháo úp khi ăn không. Có giới hạn khối lượng tính mỗi nước để máy đỡ nóng.',
     params: { ...Bots.lib.search.ECO_PARAMS, cannonRaidRookRule: true, hiddenKeepBonus: 0.3 },
   });
-  // step 21 (user, 2026-12-07): Bot Cải tiến 2 (keep bonus + raid only with more Rooks) + the rules from the book
-  // "Bí quyết trở thành cao thủ cờ úp" – the default bot of "Đấu với máy"
+  // step 21 (user, 2026-12-07): Bot cải tiến + the rules from the book "Bí quyết trở thành cao thủ cờ úp" – the default
+  // bot of "Đấu với máy". Renamed "Bot tính sâu" (user 2026-12-08, was "Bot đọc từ sách") and it thinks longer in the
+  // endgame (DEEP_ENDGAME).
+  const DEEP_ENDGAME = { 'phaseTime.endgame': 2, 'nodeScale.endgame': 5 };
+  // steps 24/25 (2026-12-08): king danger + piece-square tables – not proven in the arena (46.8% / 51.6%), so they
+  // live in their own bot "Bot thử nghiệm" for the user to try (user 2026-12-08)
+  const NEW_EVAL = { kingDanger: 0.3, kingDangerXray: 0.5, pst: 1 };
   Bots.variant('search', {
-    id: 'level-4-book', name: 'Bot đọc từ sách',
-    description: 'Bot mặc định. Như Bot Cải tiến 2 (giữ quân úp kỹ, chỉ vật pháo úp sang mã úp khi đã ra nhiều Xe hơn), thêm các luật từ sách "Bí quyết trở thành cao thủ cờ úp": Tốt kẹt trong cung bị chấm thấp, Tượng tính theo đường đi (chiếu tướng / soi tâm / méo), cấm được quân úp mạnh đáng giá hơn (nhất là cuối ván), pháo đáy, chiết quân, lỗ hổng sau khi vật pháo, đổi Pháo úp lấy quân úp khi đã ra đủ quân.',
-    params: { ...Bots.lib.search.ECO_PARAMS, ...Bots.lib.search.BOOK_PARAMS, cannonRaidRookRule: true, hiddenKeepBonus: 0.3 },
+    id: 'level-4-book', name: 'Bot tính sâu',
+    description: 'Bot mặc định. Như Bot cải tiến, thêm các luật từ sách "Bí quyết trở thành cao thủ cờ úp" (Tốt kẹt trong cung, Tượng theo đường đi, cấm quân úp mạnh, pháo đáy, chiết quân…) và nghĩ lâu hơn ở tàn cuộc.',
+    params: { ...Bots.lib.search.ECO_PARAMS, ...Bots.lib.search.BOOK_PARAMS, cannonRaidRookRule: true, hiddenKeepBonus: 0.3, ...DEEP_ENDGAME },
+  });
+  Bots.variant('search', {
+    id: 'level-4-test', name: 'Bot thử nghiệm',
+    description: 'Thử nghiệm: như Bot tính sâu, thêm chấm điểm mức nguy hiểm quanh Tướng (quân địch nhắm vào cung) và chấm điểm theo vị trí đứng của Mã/Xe/Pháo/Tốt.',
+    params: { ...Bots.lib.search.ECO_PARAMS, ...Bots.lib.search.BOOK_PARAMS, cannonRaidRookRule: true, hiddenKeepBonus: 0.3, ...DEEP_ENDGAME, ...NEW_EVAL },
   });
 });

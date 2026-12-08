@@ -52,6 +52,17 @@ test('same keys, legal moves, checks and evaluation as the engine on random posi
   }
 });
 
+test('step 24/25 terms (king danger with x-ray, piece-square tables) are bit-identical on random positions', () => {
+  const W2 = E.resolveWeights({ ...bots.get('search-book').params, kingDanger: 0.3, kingDangerXray: 0.5, pst: 1 });
+  let n = 0;
+  for (const s of POSITIONS) {
+    if (s.result) continue;
+    const pos = new Position(J, s, W2);
+    for (const side of [0, 1]) { assert.strictEqual(pos.evaluate(side), E.evaluate(s, J, side ? 'b' : 'r', W2)); n++; }
+  }
+  assert.ok(n > 100);
+});
+
 test('make() matches engine makeMove (forced reveal, captureUnknown) and unmake() restores everything', () => {
   const rnd = bots.seededRandom(7);
   let checked = 0;

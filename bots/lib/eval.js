@@ -71,6 +71,12 @@ JieqiBots.module(function (root) {
     eLatticePalace: 0,        // … on the lattice through the enemy palace centre ("tượng soi tâm", 13 squares)
     eLatticeWeak: 0,          // − this on an odd-file lattice (10 squares, "tượng méo")
     backRankCannon: 0,        // our revealed Cannon on our own back rank ("pháo đáy"), opening/middlegame
+    // step 24 (user 2026-12-08, game 2026-12-08 #49): king danger – revealed enemy pieces attacking our palace.
+    // units = R/C/H 1 + P/A/E kingDangerLight each; − kingDangerCap ≥ kingDanger × max(0, units − kingDangerFree)²
+    // kingDangerXray: a piece one move away from attacking (Rook through 1 piece, Cannon through 0 or 2, Horse /
+    // Elephant with its leg / eye blocked) counts this fraction
+    kingDanger: 0, kingDangerLight: 0.5, kingDangerFree: 1, kingDangerCap: 4, kingDangerXray: 0,
+    pst: 0,                   // step 25: × the piece-square tables of revealed H / R / C / P (pstValue), 0 = off
     backRankCannonHit: 0,     //   + this per enemy hidden piece that Cannon can capture
     mobility: 0.02,     // score per legal move more than the opponent
     check: 0.3,         // score when giving check
@@ -183,8 +189,10 @@ JieqiBots.module(function (root) {
     const p = state.board[sq];
     if (!p) return 0;
     if (!p.hidden) {
-      const v = typeValueAt(state, J, p.type, p.side, sq, phase, w);
-      return p.type === 'P' && w.P.palace ? v + pawnPalaceAdj(p.side, J.X(sq), J.Y(sq), w) : v;
+      let v = typeValueAt(state, J, p.type, p.side, sq, phase, w);
+      if (p.type === 'P' && w.P.palace) v += pawnPalaceAdj(p.side, J.X(sq), J.Y(sq), w);
+      if (w.pst && PST_ON[p.type]) v += pstValue(p.type, p.side, J.X(sq), J.Y(sq), w);
+      return v;
     }
     // Note: a hidden piece revealed as an Advisor counts as a single Advisor (pairing unknown)
     let ev = 0;
@@ -325,6 +333,96 @@ JieqiBots.module(function (root) {
     return out;
   }
   const BRC_S = [0, 0], BRC_O = [0, 0];
+
+  /**
+   * Step 24: does the revealed piece on (x, y) attack a square of `def`'s palace? Attack = what it could capture
+   * there: Rook up to the first piece, Cannon beyond its screen up to the next piece, Horse with its leg, Pawn forward
+   * (and sideways once across), revealed Advisor / Elephant anywhere (the Elephant's eye).
+   */
+  /**
+   * Step 25 (user 2026-12-08): piece-square tables for REVEALED Horses, Rooks, Cannons and Pawns, written for Jieqi
+   * (Advisors / Elephants roam, so they have none). Rows from the owner's view: r = 0 is the enemy back rank,
+   * 9 its own. Small values – material and the other terms stay dominant. Hidden pieces get none (expected values).
+   */
+  const PST_COL = { H: [-0.2, -0.05, 0.03, 0.05, 0.05], R: [0, 0, 0, 0.05, 0.05], C: [-0.05, 0, 0, 0, 0.1] };
+  const PST_ROW = {
+    H: [-0.05, 0.2, 0.2, 0.15, 0.1, 0, 0, -0.05, -0.1, -0.15],
+    R: [0.05, 0.1, 0.1, 0.05, 0.05, 0, 0, 0, 0, -0.05],
+    C: [0.05, 0, 0, 0, 0, 0, 0, 0.05, 0, 0],
+  };
+  function pstRaw(type, side, x, y) {
+    const r = side === 'r' ? y : 9 - y, c = x < 4 ? x : 8 - x;
+    if (type === 'P') return r <= 4 && x >= 3 && x <= 5 ? (r === 1 || r === 2 ? 0.3 : 0.2) : 0;
+    const col = PST_COL[type];
+    return col ? col[c] + PST_ROW[type][r] : 0;
+  }
+  const pstValue = (type, side, x, y, w) => w.pst * pstRaw(type, side, x, y);
+  const PST_ON = { H: 1, R: 1, C: 1, P: 1 };
+
+  const inPal = (def, x, y) => x >= 3 && x <= 5 && (def === 'r' ? y >= 7 : y <= 2);
+  const onB = (x, y) => x >= 0 && x < 9 && y >= 0 && y < 10;
+  const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const HORSE_D = [[1, 2, 0, 1], [-1, 2, 0, 1], [1, -2, 0, -1], [-1, -2, 0, -1], [2, 1, 1, 0], [2, -1, 1, 0], [-2, 1, -1, 0], [-2, -1, -1, 0]];
+  // returns 2 = attacks a palace square now, 1 = one move away (x-ray / blocked leg or eye), 0 = neither
+  function attacksPalace(board, J, q, x, y, def) {
+    const at = (a, b) => board[J.idx(a, b)];
+    let best = 0;
+    switch (q.type) {
+      case 'R': case 'C': {
+        const need = q.type === 'R' ? 0 : 1;           // pieces passed for a direct attack
+        for (const [dx, dy] of DIRS4) {
+          let a = x + dx, b = y + dy, passed = 0;
+          for (; onB(a, b); a += dx, b += dy) {
+            if (inPal(def, a, b)) {
+              if (passed === need) return 2;
+              if (Math.abs(passed - need) === 1) best = 1;
+            }
+            if (at(a, b) && ++passed > need + 1) break;
+          }
+        }
+        return best;
+      }
+      case 'H':
+        for (const [dx, dy, lx, ly] of HORSE_D) {
+          const a = x + dx, b = y + dy;
+          if (onB(a, b) && inPal(def, a, b)) { if (!at(x + lx, y + ly)) return 2; best = 1; }
+        }
+        return best;
+      case 'P': {
+        const f = q.side === 'r' ? -1 : 1;
+        if (onB(x, y + f) && inPal(def, x, y + f)) return 2;
+        if (crossedRiver(q.side, y) && ((onB(x - 1, y) && inPal(def, x - 1, y)) || (onB(x + 1, y) && inPal(def, x + 1, y)))) return 2;
+        return 0;
+      }
+      case 'A':
+        for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (onB(x + dx, y + dy) && inPal(def, x + dx, y + dy)) return 2;
+        return 0;
+      case 'E':
+        for (const [dx, dy] of [[2, 2], [2, -2], [-2, 2], [-2, -2]]) {
+          if (onB(x + dx, y + dy) && inPal(def, x + dx, y + dy)) { if (!at(x + dx / 2, y + dy / 2)) return 2; best = 1; }
+        }
+        return best;
+      default: return 0;
+    }
+  }
+  /** Step 24: attack units against `def`'s palace (summed in square order, like fastpos). */
+  function palaceAttackUnits(board, J, def, w) {
+    let u = 0;
+    for (let i = 0; i < 90; i++) {
+      const q = board[i];
+      if (!q || q.hidden || q.side === def || q.type === 'K') continue;
+      const a = attacksPalace(board, J, q, i % 9, (i / 9) | 0, def);
+      if (!a || (a === 1 && !w.kingDangerXray)) continue;
+      const wt = q.type === 'R' || q.type === 'C' || q.type === 'H' ? 1 : w.kingDangerLight;
+      u += a === 2 ? wt : wt * w.kingDangerXray;
+    }
+    return u;
+  }
+  const kingDangerOf = (u, w) => { const e = u - w.kingDangerFree; return e > 0 ? Math.min(w.kingDangerCap, w.kingDanger * e * e) : 0; };
+  function kingDangerScore(state, J, side, w) {
+    const opp = J.opp(side);
+    return kingDangerOf(palaceAttackUnits(state.board, J, opp, w), w) - kingDangerOf(palaceAttackUnits(state.board, J, side, w), w);
+  }
   function backRankCannonScore(state, J, side, w, phase) {
     if (phase === 'endgame') return 0;
     backRankCannons(state.board, J, side, BRC_S);
@@ -554,7 +652,8 @@ JieqiBots.module(function (root) {
     if (w.check && J.isInCheck(state, opp)) chk += w.check;
     if (w.check && J.isInCheck(state, side)) chk -= w.check;
     const ctl = controlScore(state, J, side, w, phase) + horseScore(state, J, side, w) + kingSafetyScore(state, J, side, w, phase)
-      + (w.backRankCannon || w.backRankCannonHit ? backRankCannonScore(state, J, side, w, phase) : 0);
+      + (w.backRankCannon || w.backRankCannonHit ? backRankCannonScore(state, J, side, w, phase) : 0)
+      + (w.kingDanger ? kingDangerScore(state, J, side, w) : 0);
     const score = mat + mob + chk + ctl;
     return { score, terminal: false, phase, material: mat, mobility: mob, check: chk, control: ctl, pieces };
   }
@@ -598,6 +697,7 @@ JieqiBots.module(function (root) {
       } else {
         v = typeValueAt(state, J, p.type, p.side, i, phase, w);
         if (p.type === 'P' && w.P.palace) v += pawnPalaceAdj(p.side, i % 9, (i / 9) | 0, w);   // step 21
+        if (w.pst && PST_ON[p.type]) v += pstValue(p.type, p.side, i % 9, (i / 9) | 0, w);    // step 25
       }
       mat += p.side === side ? v : -v;
     }
@@ -631,6 +731,7 @@ JieqiBots.module(function (root) {
       score += kingSafetyScore(state, J, side, w, phase, pre);
     }
     if (w.backRankCannon || w.backRankCannonHit) score += backRankCannonScore(state, J, side, w, phase);   // step 21
+    if (w.kingDanger) score += kingDangerScore(state, J, side, w);                                         // step 24
     return score;
   }
 
@@ -638,7 +739,7 @@ JieqiBots.module(function (root) {
   lib.eval = {
     DEFAULT_WEIGHTS, resolveWeights, gamePhase, piecesOnBoard,
     typeValueAt, pieceValue, material, evaluate, explain, trappedHidden, horseReach, hiddenAdjusted, hiddenAdjOn,
-    elephantLattice, pawnPalaceAdj, backRankCannons, trapTerm,
+    elephantLattice, pawnPalaceAdj, backRankCannons, trapTerm, palaceAttackUnits, kingDangerScore, pstRaw, pstValue,
     horseCheckThreats, horseCheckThreatsSlow, cannonsFacingKing, cannonsEmptyFile, centralCannons, bottomCannonControl, cannonScreens,
   };
 });

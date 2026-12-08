@@ -138,7 +138,9 @@ test('bot styles are registered', () => {
 
 test('difficulty levels are registered in order', () => {
   assert.deepStrictEqual(bots.levels().map((l) => l.id), ['level-1', 'level-2', 'level-3', 'level-4']);
-  assert.ok(bots.levels().every((l) => l.levelName && !l.hidden && l.baseId === 'search'));
+  assert.ok(bots.levels().every((l) => l.levelName && l.baseId === 'search'));
+  // level-4 ("Bot Cải tiến 1") was removed from the bot list by the user (2026-12-08): hidden, the others visible
+  assert.deepStrictEqual(bots.levels().filter((l) => l.hidden).map((l) => l.id), ['level-4']);
   assert.strictEqual(bots.get('search').level, undefined, 'the base bot is not a level');
 });
 
@@ -603,6 +605,22 @@ test('step 22: fast tree = reference tree with the keep bonus (lost mode) and th
     const b = await bots.resolve('level-4-book:depth=3,fast=false').chooseMove(J.cloneState(v), J, ctx());
     assert.deepStrictEqual([a.move.from, a.move.to, a.info.score], [b.move.from, b.move.to, b.info.score], `game ${g}`);
   }
+});
+
+// ── step 24 / 25 (user 2026-12-08) ──
+test('step 24 king danger: attackers on the palace now / one move away; step 25 piece-square tables', () => {
+  const E = bots.lib.eval, W = E.resolveWeights({ ...bots.get('search').params, kingDanger: 0.3, kingDangerXray: 0.5, pst: 1 });
+  // Black Rook d5 = (3,4) on the d-file → attacks d1..d0 of Red's palace now (2); Black Cannon e7 = (4,2) with no
+  // screen → one move away (x-ray); Black Horse c2 = (2,7) with its leg c1? (2,8) free → attacks d0 = (3,9)
+  const s = board([[4, 0, 'b', 'K'], [4, 9, 'r', 'K'], [3, 4, 'b', 'R'], [4, 2, 'b', 'C'], [2, 7, 'b', 'H']]);
+  close(E.palaceAttackUnits(s.board, J, 'r', W), 1 + 0.5 + 1);
+  close(E.palaceAttackUnits(s.board, J, 'b', W), 0);
+  close(E.kingDangerScore(s, J, 'b', W), Math.min(4, 0.3 * 1.5 * 1.5));
+  // a Red Horse h7 = (7,2) next to Black's palace scores more than on its own back rank; Pawn crossed in the centre
+  assert.ok(E.pstRaw('H', 'r', 6, 2) > E.pstRaw('H', 'r', 1, 9));
+  close(E.pstRaw('P', 'r', 4, 1), 0.3);
+  close(E.pstRaw('P', 'b', 4, 8), 0.3);     // mirrored for Black
+  close(E.pstRaw('P', 'r', 0, 3), 0);
 });
 
 // ── step 23 (user 2026-12-07; the two games of 2026-12-07 in test/games, replayed exactly from their seeds) ──

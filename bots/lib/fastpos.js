@@ -168,6 +168,19 @@ JieqiBots.module(function (root) {
       this.sp0 = this.sp;
       this.pv = new Float64Array(180);                   // Pawn value of side s on square i
       for (let s2 = 0; s2 < 2; s2++) for (let i = 0; i < 90; i++) this.pv[s2 * 90 + i] = this.pawnValue(s2, i);
+      // step 25: piece-square values of revealed H / R / C / P (eval.js pstValue), PSTV[kind][s*90+i]
+      this.pstv = null;
+      if (w.pst) {
+        this.pstv = [];
+        const pstE = pstRaw;
+        for (let kd = 0; kd < 8; kd++) {
+          const name = kd === H ? 'H' : kd === R ? 'R' : kd === C ? 'C' : kd === P ? 'P' : null;
+          if (!name) { this.pstv.push(null); continue; }
+          const t = new Float64Array(180);
+          for (let s2 = 0; s2 < 2; s2++) for (let i = 0; i < 90; i++) t[s2 * 90 + i] = w.pst * pstE(name, s2 ? 'b' : 'r', i % 9, (i / 9) | 0);
+          this.pstv.push(t);
+        }
+      }
       // step 21: value of a REVEALED Pawn (+ P.palace on its own palace) and the Elephant lattice term
       this.pvr = new Float64Array(180); this.eAdj = new Float64Array(180);
       for (let s2 = 0; s2 < 2; s2++) {
@@ -757,6 +770,7 @@ JieqiBots.module(function (root) {
           if (kind === K) { if (s === 0) kR = i; else kB = i; continue; }
           if (kind === H) { if (s === 0) HORSES_R[nhR++] = i; else HORSES_B[nhB++] = i; }
           v = kind === P ? pvr[s * 90 + i] : simple && kind !== A && !(eLat && kind === E) ? simple[kind] : this.typeValue(kind, s, i, phase);
+          if (this.pstv && this.pstv[kind]) v += this.pstv[kind][s * 90 + i];   // step 25
         }
         mat += s === side ? v : -v;
       }
@@ -808,7 +822,71 @@ JieqiBots.module(function (root) {
         this.backRankCannons(side ^ 1, BRC_O);
         score += w.backRankCannon * (BRC_S[0] - BRC_O[0]) + w.backRankCannonHit * (BRC_S[1] - BRC_O[1]);
       }
+      if (w.kingDanger) {                                // step 24 (eval.js kingDangerScore)
+        score += this.kingDangerOf(this.palaceAttackUnits(side ^ 1)) - this.kingDangerOf(this.palaceAttackUnits(side));
+      }
       return score;
+    }
+
+    kingDangerOf(u) {
+      const w = this.fw.w, e = u - w.kingDangerFree;
+      return e > 0 ? Math.min(w.kingDangerCap, w.kingDanger * e * e) : 0;
+    }
+
+    /** eval.js palaceAttackUnits: revealed non-King pieces of the other side attacking a square of def's palace. */
+    palaceAttackUnits(def) {
+      const b = this.b, w = this.fw.w, pal = PALACE[def];
+      let u = 0;
+      for (let i = 0; i < 90; i++) {
+        const c = b[i];
+        if (!c || (c & HID) || (c >> 4) === def || (c & 7) === K) continue;
+        const a = this.attacksPal(i, c, pal);
+        if (!a || (a === 1 && !w.kingDangerXray)) continue;
+        const kd = c & 7, wt = kd === R || kd === C || kd === H ? 1 : w.kingDangerLight;
+        u += a === 2 ? wt : wt * w.kingDangerXray;
+      }
+      return u;
+    }
+
+    /** eval.js attacksPalace: 2 = attacks a square of the palace now, 1 = one move away, 0 = neither. */
+    attacksPal(i, c, pal) {
+      const b = this.b, s = c >> 4;
+      let list, t, best = 0;
+      switch (c & 7) {
+        case R: case C: {
+          const need = (c & 7) === R ? 0 : 1;
+          for (let d = 0; d < 4; d++) {
+            list = RAY[i * 4 + d];
+            let passed = 0;
+            for (let k = 0; k < list.length; k++) {
+              t = list[k];
+              if (pal[t]) {
+                if (passed === need) return 2;
+                if (passed - need === 1 || need - passed === 1) best = 1;
+              }
+              if (b[t] && ++passed > need + 1) break;
+            }
+          }
+          return best;
+        }
+        case H:
+          list = HORSE_T[i];
+          for (let k = 0; k < list.length; k += 2) if (pal[list[k + 1]]) { if (!b[list[k]]) return 2; best = 1; }
+          return best;
+        case P:
+          list = PAWN_T[s][i];
+          for (let k = 0; k < list.length; k++) if (pal[list[k]]) return 2;
+          return 0;
+        case A:
+          list = ADV_ALL[i];
+          for (let k = 0; k < list.length; k++) if (pal[list[k]]) return 2;
+          return 0;
+        case E:
+          list = ELE_ALL[i];
+          for (let k = 0; k < list.length; k += 2) if (pal[list[k + 1]]) { if (!b[list[k]]) return 2; best = 1; }
+          return best;
+      }
+      return 0;
     }
 
     /** eval.js trapTerm (weighted branch). o / s: sides of the two counts (for their hidden expected values). */
@@ -976,6 +1054,26 @@ JieqiBots.module(function (root) {
   }
   const HS = new Float64Array(6), HS_DONE = new Uint8Array(2);
   const BRC_S = new Int8Array(2), BRC_O = new Int8Array(2);
+  // step 25: eval.js pstRaw (same tables – keep both in sync; test/fastpos.test.js cross-checks)
+  const PST_COL = { H: [-0.2, -0.05, 0.03, 0.05, 0.05], R: [0, 0, 0, 0.05, 0.05], C: [-0.05, 0, 0, 0, 0.1] };
+  const PST_ROW = {
+    H: [-0.05, 0.2, 0.2, 0.15, 0.1, 0, 0, -0.05, -0.1, -0.15],
+    R: [0.05, 0.1, 0.1, 0.05, 0.05, 0, 0, 0, 0, -0.05],
+    C: [0.05, 0, 0, 0, 0, 0, 0, 0.05, 0, 0],
+  };
+  function pstRaw(type, side, x, y) {
+    const r = side === 'r' ? y : 9 - y, c = x < 4 ? x : 8 - x;
+    if (type === 'P') return r <= 4 && x >= 3 && x <= 5 ? (r === 1 || r === 2 ? 0.3 : 0.2) : 0;
+    const col = PST_COL[type];
+    return col ? col[c] + PST_ROW[type][r] : 0;
+  }
+  // step 24: PALACE[s][i] = 1 for the 9 squares of side s's palace (s 0 = Red, rows 7..9)
+  const PALACE = [new Uint8Array(90), new Uint8Array(90)];
+  for (let i = 0; i < 90; i++) {
+    const x = i % 9, y = (i / 9) | 0;
+    if (x >= 3 && x <= 5 && y >= 7) PALACE[0][i] = 1;
+    if (x >= 3 && x <= 5 && y <= 2) PALACE[1][i] = 1;
+  }
   const CF_S = new Int8Array(3), CF_O = new Int8Array(3);
   const HORSES_R = new Int16Array(16), HORSES_B = new Int16Array(16);
 

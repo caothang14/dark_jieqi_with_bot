@@ -16,7 +16,7 @@ npm test
 
 The tabs at the top of the panel:
 
-- **Đấu với máy** (play vs computer): pick your side ("Bạn cầm": Red, Black or random) and the bot ("Máy", 2026-11-30): **Bot tham ăn** (`level-4-v16`, before step 19), **Bot Cải tiến 1** (`level-4`, step 19 without the keep bonus / raid rule), **Bot Cải tiến 2** (`level-4-full`, step 19 with everything on) or **Bot đọc từ sách** (`level-4-book`, **default**: Bot Cải tiến 2 + the rules from a Jieqi book, step 21). All four use the battery-saving CPU budget per move. A different bot chosen mid-game applies at "Ván mới". When you play Black the board is rotated so your pieces are at the bottom. Changing side applies at the next "Ván mới" (New game), or immediately if no move has been played yet. The choice is remembered in the browser. (A difficulty selector existed in step 5 and was removed in step 11; the levels are still available in the "Tuỳ chỉnh" tab.)
+- **Đấu với máy** (play vs computer): pick your side ("Bạn cầm": Red, Black or random) and the bot ("Máy", 2026-12-08): **Bot tính sâu** (`level-4-book`, **default**: Bot cải tiến + the rules from a Jieqi book, thinks longer in the endgame), **Bot cải tiến** (`level-4-full`, keeps its hidden pieces; provisional name), **Bot tham ăn** (`level-4-v16`, before step 19) or **Bot thử nghiệm** (`level-4-test`, Bot tính sâu + king danger + piece-square tables, experimental). The characteristics of each bot are listed in CLAUDE.md "Bots of Đấu với máy". All three use the battery-saving CPU budget per move. A different bot chosen mid-game applies at "Ván mới". When you play Black the board is rotated so your pieces are at the bottom. Changing side applies at the next "Ván mới" (New game), or immediately if no move has been played yet. The choice is remembered in the browser. (A difficulty selector existed in step 5 and was removed in step 11; the levels are still available in the "Tuỳ chỉnh" tab.)
 - **Hai người** (two players): two humans on the same screen.
 - **Tuỳ chỉnh** (custom): choose a Human or any bot for each side (e.g. bot vs bot).
 
@@ -364,7 +364,7 @@ Arena vs `search-v9` (0.5 s/move): as first specified, rule 2 also lifted root r
 If the native engine [engine-coup](../engine-coup) is running on the same computer (`http://127.0.0.1:5000`) when the
 page opens, a fourth bot "Bot Engine (máy local)" appears in the bot lists. Its moves come from the engine (up to
 10 s per move). If the engine fails (3 retries) or does not answer in time, a popup says so and the game goes on with
-Bot Cải tiến 1. The page on GitHub Pages works as before when no engine is running.
+the default bot. The page on GitHub Pages works as before when no engine is running.
 
 ### Step 20 – reveal first while many pieces are hidden (2026-11-30)
 
@@ -548,8 +548,8 @@ Re-measure with `npm run bench` (or `node arena/bench.js search:lmr=false 1,2,3`
 From "Bí quyết trở thành cao thủ cờ úp": own revealed Pawns stuck in the palace (−1), trapped hidden pieces weighted by
 role / pool value / phase, Elephant value by its lattice ("tượng chiếu tướng" / "soi tâm" +0.5, odd-file −0.3),
 "pháo đáy" (own Cannon on the back rank), the "chiết quân" penalty by outcome, the hole left by a hidden-Cannon raid,
-and hidden-for-hidden Cannon swaps once we are developed. These rules are only in their own bot, **Bot đọc từ sách**
-(`level-4-book` = Bot Cải tiến 2 + the book rules, the default bot; `search-book` for the arena) – the other bots are
+and hidden-for-hidden Cannon swaps once we are developed. These rules are only in their own bot, **Bot tính sâu**
+(`level-4-book`, named "Bot đọc từ sách" at first = Bot cải tiến + the book rules, the default bot; `search-book` for the arena) – the other bots are
 unchanged. Arena `search-book` vs `search`: 48.6%
 over 140 games (neutral).
 

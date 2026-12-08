@@ -553,7 +553,7 @@
   // ---------- Local engine (engine-coup, a Rust program the user runs on this computer) ----------
   // When http://127.0.0.1:5000/health answers at page load, "Bot Engine" is added to the bot lists; its moves come
   // from POST /move. A failed request is retried 3 times; a timeout or 3 failed retries → popup, then the game goes
-  // on with the default bot (DEFAULT_BOT, "Bot đọc từ sách").
+  // on with the default bot (DEFAULT_BOT, "Bot tính sâu").
   const ENGINE_URL = 'http://127.0.0.1:5000';
   const ENGINE_ID = 'engine';
   const ENGINE_MAX_MS = 10000;
@@ -797,7 +797,7 @@
   // ---------- Game mode: play vs computer / two players / custom ----------
   const SETTINGS_KEY = 'cotuong-up.settings';
   // firstMove: 'normal' | 'back' ("đi tiên nước dưới": the first move of the game may not open a hidden Pawn)
-  // default bot of "Đấu với máy" (user, 2026-12-07: "Bot đọc từ sách"; before: level-4 "Bot Cải tiến 1")
+  // default bot of "Đấu với máy" (user, 2026-12-07: level-4-book, named "Bot tính sâu" since 2026-12-08; before: level-4 "Bot Cải tiến 1")
   const DEFAULT_BOT = Bots.get('level-4-book') ? 'level-4-book' : 'level-4';
   const settings = { mode: 'computer', humanSide: 'r', firstMove: 'normal', computerBot: DEFAULT_BOT };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}); } catch (e) { /* no storage */ }
@@ -811,7 +811,7 @@
     else $('firstNote').hidden = false;
   });
   // "Đấu với máy": pick one of these bots (all with the step-15 CPU budget; other bots: "Tuỳ chỉnh" tab)
-  const COMPUTER_BOTS = ['level-4-v16', 'level-4', 'level-4-full', 'level-4-book'].filter((id) => Bots.get(id));
+  const COMPUTER_BOTS = ['level-4-v16', 'level-4-full', 'level-4-book', 'level-4-test'].filter((id) => Bots.get(id));
   if (!COMPUTER_BOTS.length) COMPUTER_BOTS.push('search');
   const wantEngine = settings.computerBot === ENGINE_ID;   // the engine is only known after detectEngine()
   if (!COMPUTER_BOTS.includes(settings.computerBot)) settings.computerBot = COMPUTER_BOTS.includes(DEFAULT_BOT) ? DEFAULT_BOT : COMPUTER_BOTS[0];
