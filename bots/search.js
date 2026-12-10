@@ -482,7 +482,9 @@ JieqiBots.module(function (root) {
               && !J.isSquareAttacked(state.board, m.from, J.opp(state.turn))) continue;
           if (revealK > 0 && ++revealsSeen > revealK && best > -INF
               // below the root, a hidden piece in danger may always try to run away
-              && !(keepThreatenedHere && isThreatened(state, m.from))) continue;
+              && !(keepThreatenedHere && isThreatened(state, m.from))
+              // step 26: a reveal that gives check (also as the screen of a Cannon) is never pruned
+              && !(p.checkRevealKeep && givesCheck(state, m))) continue;
         }
         if (hang) continue;                        // hangFreeSlot=false: the hanging reveal used up its place
         let v;
@@ -1145,7 +1147,8 @@ JieqiBots.module(function (root) {
       if (mover.hidden || isThreatened(state, m.from) || givesCheck(state, m)) return adj;
       // the same revealed piece moving again and again (our previous move ended on m.from)
       const h = c.history;
-      if (p.repeatMoveMalus > 0 && h.length >= 2 && h[h.length - 2].to === m.from) {
+      // step 26 (user 2026-12-08): only in the opening (in the middlegame a piece may need several moves for an attack)
+      if (p.repeatMoveMalus > 0 && !(p.repeatOpeningOnly && c.phase !== 'opening') && h.length >= 2 && h[h.length - 2].to === m.from) {
         const third = h.length >= 4 && h[h.length - 4].to === h[h.length - 2].from;
         adj += third ? p.repeatMoveMalus3 : p.repeatMoveMalus;
       }
@@ -1188,7 +1191,8 @@ JieqiBots.module(function (root) {
         let seen = 0;
         // hangPrune: a reveal that gives the piece away is still searched at the root but takes no place among the top K
         const kept = rootMoves.filter((m) => state.board[m.to] || !state.board[m.from].hidden || m._s16 < 0
-          || (p.hangPrune && p.hangFreeSlot && hangingMove(J, state, m)) || ++seen <= p.revealTopKRoot);
+          || (p.hangPrune && p.hangFreeSlot && hangingMove(J, state, m)) || ++seen <= p.revealTopKRoot
+          || (p.checkRevealKeep && givesCheck(state, m)));        // step 26: checking reveals are always searched
         if (kept.length) rootMoves = kept;
       }
       const rootInCheck = J.isInCheck(state);
@@ -1282,7 +1286,9 @@ JieqiBots.module(function (root) {
   }
 
   // step 23 (user 2026-12-07, after the games of 2026-12-07) – on in every bot of "Đấu với máy"
-  const STEP23_ON = { antiEmptyEnemyStop: true, quietCheckMalus: 0.3, backForthMalus: 0.3, raidOnlyFree: true, secondRookFree: true };
+  const STEP23_ON = { antiEmptyEnemyStop: true, quietCheckMalus: 0.3, backForthMalus: 0.3, raidOnlyFree: true, secondRookFree: true,
+    // step 26 (user 2026-12-09, game 2026-12-09): checking reveals never pruned; repeat-move malus in the opening only
+    checkRevealKeep: true, repeatOpeningOnly: true };
   Bots.register({
     id: 'search',
     name: 'Bot tìm kiếm',
@@ -1367,7 +1373,8 @@ JieqiBots.module(function (root) {
   };
   // step 23 off: anti-pháo-trống bonus through enemy pieces, no check/shuffle tie-breakers, raids allowed by the
   // older conditions, revealing the hidden Rook-square piece always penalised
-  const STEP23_OFF = { antiEmptyEnemyStop: false, quietCheckMalus: 0, backForthMalus: 0, raidOnlyFree: false, secondRookFree: false };
+  const STEP26_OFF = { checkRevealKeep: false, repeatOpeningOnly: false };
+  const STEP23_OFF = { ...STEP26_OFF, antiEmptyEnemyStop: false, quietCheckMalus: 0, backForthMalus: 0, raidOnlyFree: false, secondRookFree: false };
   // step 22 off: hidden-keep bonus counting every hidden piece (reveals too), raid onto an undefended piece penalised
   const STEP22_OFF = { ...STEP23_OFF, hiddenKeepMode: 'board', raidFreeOk: false };
   // step 21 off (explicit, so a reference stays unchanged even if a base value changes later)
@@ -1456,6 +1463,11 @@ JieqiBots.module(function (root) {
     params: { ...STEP21_OFF, earlyQuietMalus: 0 },
   });
   Bots.variant('search', {
+    id: 'search-v25', name: 'Bot tìm kiếm (bước 25)', hidden: true,
+    description: '[Tham chiếu] Bản trước bước 26 (nước lật quân chiếu luôn được xét, phạt đi một quân liên tục chỉ ở khai cuộc).',
+    params: { ...STEP26_OFF },
+  });
+  Bots.variant('search', {
     id: 'search-v22', name: 'Bot tìm kiếm (bước 22)', hidden: true,
     description: '[Tham chiếu] Bản trước bước 23 (sửa luật pháo trống, phạt nhẹ nước chiếu/đi đi lại lại, chỉ vật pháo khi ăn không, ra Xe thứ hai).',
     params: { ...STEP23_OFF },
@@ -1501,5 +1513,5 @@ JieqiBots.module(function (root) {
   // nodeScale (2026-11-23): the node budget per phase, so that the CPU time per move is the same in every phase –
   // measured ≈ 470 nodes/ms in the opening / middlegame, ≈ 625 in the endgame (fewer pieces) → endgame × 1.4
   const ECO_PARAMS = { maxNodes: 1200000, predictStop: true, easyMargin: 3, minDepth: 3, nodeScale: { opening: 1, middlegame: 1, endgame: 1.4 } };
-  Bots.lib.search = { createSearcher, outcomes, hashState, ECO_PARAMS, hangingMove, STEP19_OFF, STEP21_OFF, STEP22_OFF, STEP23_ON, STEP23_OFF, BOOK_PARAMS };
+  Bots.lib.search = { createSearcher, outcomes, hashState, ECO_PARAMS, hangingMove, STEP19_OFF, STEP21_OFF, STEP22_OFF, STEP23_ON, STEP23_OFF, STEP26_OFF, BOOK_PARAMS };
 });

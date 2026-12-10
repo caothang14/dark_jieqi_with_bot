@@ -289,6 +289,16 @@ JieqiBots.module(function (root) {
       return false;
     }
     /** search.js hangingMove (hangPrune): the quiet move from→to gives the mover away. */
+    /** search.js givesCheck for a quiet move of a hidden piece (it stays hidden, attacks by its role). */
+    function hiddenGivesCheck(from, to) {
+      const b = pos.b, c = b[from], side = c >> 4, k = pos.kingSq[side ^ 1];
+      if (k < 0) return false;
+      b[to] = c; b[from] = 0;
+      const r = pos.attacked(k, side);
+      b[from] = c; b[to] = 0;
+      return r;
+    }
+
     function hanging(from, to) {
       const b = pos.b, pc = b[from], side = pos.turn, enemy = side ^ 1, kind = pc & 7, hid = pc & HID;
       if (b[to] || (!hid && kind === K)) return false;
@@ -364,7 +374,8 @@ JieqiBots.module(function (root) {
         if (hang && p.hangFreeSlot) continue;
         if (quiet && !inCheck && (pos.b[from] & HID)) {
           if (revealK > 0 && ++revealsSeen > revealK && best > -INF
-              && !(keepThreatenedHere && isThreatened(from))) continue;
+              && !(keepThreatenedHere && isThreatened(from))
+              && !(p.checkRevealKeep && hiddenGivesCheck(from, to))) continue;   // step 26
         }
         if (hang) continue;
         let v;

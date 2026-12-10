@@ -436,13 +436,15 @@ test('step 16: pushing a revealed Pawn into the mouth of a hidden Pawn is penali
 
 test('step 16: the same revealed piece moving again (0.3, third time 0.6); A/E wandering into the enemy half (0.5)', async () => {
   const s = board([[4, 0, 'b', 'K'], [3, 9, 'r', 'K'], [0, 2, 'b', 'R'], [8, 9, 'r', 'R'], [2, 0, 'b', 'E'], [7, 9, 'r', 'P']], 'b');
-  const spec = 'search:depth=1,strengthGap=0,palaceGuardBonus=0,phase.middlegameAbove=0';
+  const spec = 'search-v25:depth=1,strengthGap=0,palaceGuardBonus=0,phase.middlegameAbove=0';
   // Black's previous move ended on a7 (0,2); the one before ended on a9, from where a9→… : third move in a row
   const h2 = [{ from: J.idx(0, 0), to: J.idx(0, 2) }, { from: J.idx(8, 9), to: J.idx(8, 8) }];
   const h3 = [{ from: J.idx(1, 0), to: J.idx(0, 0) }, { from: J.idx(8, 8), to: J.idx(8, 9) }, ...h2];
   assert.strictEqual((await rootOf(spec, s, h2)).find('a7→b7').pen, 0.3);
   assert.strictEqual((await rootOf(spec, s, h3)).find('a7→b7').pen, 0.6);
   assert.strictEqual((await rootOf(spec, s, [])).find('a7→b7').pen, 0);
+  // step 26: in the middlegame the current bot no longer penalises it (this test runs the step-16 rule on search-v25)
+  assert.strictEqual((await rootOf(spec.replace('search-v25', 'search'), s, h3)).find('a7→b7').pen, 0);
   // Elephant c9 → e7 stays home; a revealed Elephant crossing the river is penalised
   const t = board([[4, 0, 'b', 'K'], [3, 9, 'r', 'K'], [2, 4, 'b', 'E'], [8, 9, 'r', 'R'], [7, 9, 'r', 'P']], 'b');
   const { find } = await rootOf(spec, t, []);
@@ -607,6 +609,25 @@ test('step 22: fast tree = reference tree with the keep bonus (lost mode) and th
   }
 });
 
+// ── step 26 (user 2026-12-09; game test/games/2026-12-09-a.txt, seed 3247204566) ──
+test('step 26: a checking reveal is never pruned (defence #39 and attack #40), repeat-move malus only in the opening', async () => {
+  const best = async (spec, s, history) => name((await bots.resolve(spec).chooseMove(J.cloneState(s), J,
+    { side: s.turn, random: () => 0.5, now: () => 0, timeBudgetMs: 1e9, history })).move);
+  // #39 Red: Black's Pháo i0 waits on Red's back rank, the hidden Cannon h7 can fly to h0 as its screen (mate if it is a
+  // Pawn). Only Xe i5→h5 blocks the h-file; the old tree pruned h7→h0 (low reveal priority) and played Xe g3→g4
+  let { s, history } = gamePos('2026-12-09-a.txt', 38);
+  assert.strictEqual(await best('search-v25:depth=5', s, history), 'g3→g4');
+  assert.strictEqual(await best('search:depth=5', s, history), 'i5→h5');
+  // #40 Black finds the flying hidden Cannon itself (it was pruned even at the root before)
+  ({ s, history } = gamePos('2026-12-09-a.txt', 39));
+  assert.strictEqual(await best('search:depth=3', s, history), 'h7→h0');
+  assert.notStrictEqual(await best('search-v25:depth=3', s, history), 'h7→h0');
+  // #38 (middlegame): the third move in a row of Black's Cannon (h0→i0) is no longer penalised
+  ({ s, history } = gamePos('2026-12-09-a.txt', 37));
+  const pen = async (spec) => (await rootOf(`${spec}:depth=1,revealTopKRoot=0`, s, history)).find('h0→i0').pen;
+  close(await pen('search-v25') - await pen('search'), 0.6);
+});
+
 // ── step 24 / 25 (user 2026-12-08) ──
 test('step 24 king danger: attackers on the palace now / one move away; step 25 piece-square tables', () => {
   const E = bots.lib.eval, W = E.resolveWeights({ ...bots.get('search').params, kingDanger: 0.3, kingDangerXray: 0.5, pst: 1 });
@@ -693,8 +714,10 @@ test('predictSafetyLate: with few pieces the battery-saving bot starts the depth
   const history = r.states.slice(1).map((x) => ({ from: x.lastMove.from, to: x.lastMove.to }));
   // maxTimeMs: only the node budget forecast decides (no wall-clock dependence)
   const play = (spec) => bots.resolve(spec).chooseMove(J.viewFor(s, 'r'), J, { ...ctx('r'), history, timeBudgetMs: 60000 });
-  const old = await play('level-4-v16:maxTimeMs=60000,predictSafetyLate=0');
-  const now = await play('level-4-v16:maxTimeMs=60000');
+  // step 26 off: with checking reveals kept, even the old forecast finds d1→d3 here – this test isolates the forecast
+  const off26 = ',checkRevealKeep=false,repeatOpeningOnly=false';
+  const old = await play(`level-4-v16:maxTimeMs=60000,predictSafetyLate=0${off26}`);
+  const now = await play(`level-4-v16:maxTimeMs=60000${off26}`);
   assert.strictEqual(name(old.move), 'i5→h5');
   assert.strictEqual(old.info.depth, 8);
   assert.strictEqual(name(now.move), 'd1→d3');
